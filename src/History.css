@@ -1,0 +1,476 @@
+/* --- CONTENEDOR PRINCIPAL --- */
+.history-page {
+  width: 95%;
+  max-width: 1600px;
+  margin: 0 auto;
+  padding: 0 20px 40px 20px;
+  min-height: calc(100vh - 60px);
+  color: white;
+  position: relative;
+}
+
+/* --- BANNER SUPERIOR (HERO) --- */
+.history-hero {
+  position: relative;
+  width: 100%;
+  height: 200px;
+  border-radius: 16px;
+  overflow: hidden;
+  margin-bottom: 30px;
+  margin-top: 20px;
+  border: 1px solid rgba(255,255,255,0.05);
+}
+
+.history-hero-bg {
+  position: absolute;
+  inset: 0;
+  background-size: cover;
+  background-position: center;
+  filter: blur(40px) brightness(0.4);
+  transform: scale(1.2);
+}
+
+.history-hero-content {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 20px;
+  height: 100%;
+  padding: 0 20px;
+  background: linear-gradient(90deg, rgba(0,0,0,0.85) 0%, rgba(0,0,0,0.4) 100%);
+}
+
+.hero-cover-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  grid-template-rows: 1fr 1fr;
+  gap: 4px;
+  width: 120px;
+  height: 120px;
+  border-radius: 8px;
+  overflow: hidden;
+  box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+}
+
+.hero-cover-grid img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.hero-text {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 5px;
+}
+
+.hero-brand {
+  font-size: 13px;
+  color: #a1a1aa;
+  font-weight: 600;
+  margin-left: 2px;
+}
+
+.hero-text h1 {
+  font-size: 38px;
+  font-weight: 800;
+  margin: 0;
+  letter-spacing: -1px;
+  color: #fff;
+}
+
+/* --- BARRA SUPERIOR (Contador y Limpiar) --- */
+.history-actions-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 20px;
+  color: #a1a1aa;
+  font-size: 14px;
+}
+
+.btn-clear-history {
+  background: transparent;
+  border: none;
+  color: #ef4444;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: color 0.2s;
+}
+.btn-clear-history:hover { text-decoration: underline; color: #dc2626; }
+
+/* --- LISTA DE CANCIONES --- */
+.history-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.history-row {
+  display: flex;
+  align-items: center;
+  background: #111;
+  border-radius: 12px;
+  padding: 12px 20px 12px 12px;
+  gap: 16px;
+  transition: background 0.2s, border-color 0.2s;
+  border: 1px solid transparent;
+  cursor: pointer;
+}
+
+.history-row:hover {
+  background: #18181b;
+  border-color: #27272a;
+}
+
+/* 1. PORTADA */
+.h-cover-wrapper {
+  position: relative;
+  width: 65px;
+  height: 65px;
+  border-radius: 8px;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.h-cover-wrapper img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.h-play-overlay {
+  position: absolute;
+  inset: 0;
+  background: rgba(0,0,0,0.5);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+.history-row:hover .h-play-overlay, .h-play-overlay.playing { opacity: 1; }
+
+.play-circle {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: rgba(255,255,255,0.2);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: white;
+  border: 1px solid rgba(255,255,255,0.5);
+}
+
+/* 2. INFO */
+.h-info {
+  flex: 1.5;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.h-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.h-title-text {
+  font-size: 15px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  transition: color 0.2s;
+}
+.h-title-text:hover { text-decoration: underline; color: #A855F7; }
+
+/* META (Usuario, BPM y Fecha) */
+.h-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between; /* Separa el texto de la fecha */
+  width: 100%;
+  font-size: 13px;
+  color: #71717a; /* Gris uniforme */
+}
+
+.h-meta-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.h-meta-left .dot { font-size: 10px; }
+
+.h-meta-right {
+  font-size: 11px;
+  color: #52525b; /* Gris un poco más oscuro para la fecha */
+  text-align: right;
+}
+
+/* 3. WAVEFORM VERTICAL UNIFORME Y FLUIDO */
+.h-waveform {
+  flex: 3;
+  height: 32px;
+  position: relative;
+  margin: 0 20px;
+  cursor: pointer;
+  background: repeating-linear-gradient(
+    90deg,
+    #27272a,
+    #27272a 2px,
+    transparent 2px,
+    transparent 5px
+  );
+  border-radius: 2px;
+}
+
+.h-waveform-fill {
+  position: absolute;
+  top: 0;
+  left: 0;
+  height: 100%;
+  background: repeating-linear-gradient(
+    90deg,
+    #A855F7,
+    #A855F7 2px,
+    transparent 2px,
+    transparent 5px
+  );
+  transition: width 0.1s linear; 
+  box-shadow: 0 0 10px rgba(168, 85, 247, 0.4);
+  border-radius: 2px;
+}
+
+/* 4. ACCIONES (Precio y X) */
+.h-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.h-price-btn {
+  background: #18181b;
+  border: 1px solid #27272a;
+  color: #fff;
+  padding: 8px 16px;
+  border-radius: 8px;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.2s;
+  min-width: 80px;
+  text-align: center;
+}
+
+.h-price-btn:hover {
+  background: #27272a;
+  border-color: #3f3f46;
+}
+
+.h-delete-btn {
+  background: transparent;
+  border: 1px solid transparent;
+  color: #52525b;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.h-delete-btn:hover {
+  background: rgba(239, 68, 68, 0.1);
+  color: #ef4444;
+  border-color: rgba(239, 68, 68, 0.2);
+}
+
+/* --- PANTALLA VACÍA --- */
+.history-empty-container {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 80px 20px;
+  background: rgba(20, 20, 20, 0.6);
+  border-radius: 20px;
+  border: 1px dashed #3f3f46;
+  margin-top: 40px;
+  backdrop-filter: blur(10px);
+}
+
+.empty-icon-wrapper {
+  width: 90px;
+  height: 90px;
+  background: rgba(168, 85, 247, 0.1);
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 24px;
+  color: #A855F7;
+  box-shadow: 0 0 30px rgba(168, 85, 247, 0.15);
+}
+
+.history-empty-container h2 {
+  font-size: 26px;
+  font-weight: 800;
+  margin-bottom: 12px;
+  color: #fff;
+}
+
+.history-empty-container p {
+  color: #a1a1aa;
+  max-width: 450px;
+  margin-bottom: 30px;
+  line-height: 1.6;
+  font-size: 15px;
+}
+
+.btn-explore {
+  background: #A855F7;
+  color: white;
+  padding: 12px 28px;
+  border-radius: 8px;
+  font-weight: 600;
+  font-size: 15px;
+  border: none;
+  cursor: pointer;
+  transition: all 0.2s;
+  box-shadow: 0 4px 15px rgba(168, 85, 247, 0.3);
+}
+
+.btn-explore:hover {
+  background: #9333ea;
+  transform: translateY(-2px);
+  box-shadow: 0 6px 20px rgba(168, 85, 247, 0.4);
+}
+
+/* --- MODAL PERSONALIZADO --- */
+.custom-modal-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.7);
+  backdrop-filter: blur(5px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1000;
+  padding: 20px;
+}
+
+.custom-modal {
+  background: #18181b;
+  border: 1px solid #27272a;
+  border-radius: 16px;
+  padding: 32px;
+  max-width: 400px;
+  width: 100%;
+  text-align: center;
+  box-shadow: 0 20px 40px rgba(0,0,0,0.5);
+}
+
+.modal-icon {
+  width: 56px;
+  height: 56px;
+  background: rgba(239, 68, 68, 0.1);
+  color: #ef4444;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0 auto 20px auto;
+}
+
+.custom-modal h3 {
+  font-size: 20px;
+  font-weight: 700;
+  margin: 0 0 12px 0;
+  color: #fff;
+}
+
+.custom-modal p {
+  color: #a1a1aa;
+  font-size: 14px;
+  line-height: 1.5;
+  margin-bottom: 24px;
+}
+
+.modal-actions {
+  display: flex;
+  gap: 12px;
+  justify-content: center;
+}
+
+.btn-modal-cancel {
+  background: #27272a;
+  color: #fff;
+  border: none;
+  padding: 10px 20px;
+  border-radius: 8px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.2s;
+  flex: 1;
+}
+
+.btn-modal-cancel:hover { background: #3f3f46; }
+
+.btn-modal-confirm {
+  background: #ef4444;
+  color: #fff;
+  border: none;
+  padding: 10px 20px;
+  border-radius: 8px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.2s;
+  flex: 1;
+}
+
+.btn-modal-confirm:hover { background: #dc2626; }
+
+/* --- ANIMACIONES --- */
+@keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+@keyframes slideUp { from { opacity: 0; transform: translateY(15px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes scaleIn { from { opacity: 0; transform: scale(0.95); } to { opacity: 1; transform: scale(1); } }
+@keyframes slideOutLeft { 
+  from { opacity: 1; transform: translateX(0); } 
+  to { opacity: 0; transform: translateX(-30px); } 
+}
+
+.animate-slide-up { opacity: 0; animation: slideUp 0.4s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
+.animate-scale-in { animation: scaleIn 0.3s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
+.animate-fade-in { animation: fadeIn 0.3s ease-out forwards; }
+
+/* Clase para cuando se está borrando un beat */
+.history-row.deleting {
+  animation: slideOutLeft 0.3s ease-in forwards;
+  pointer-events: none;
+}
+
+/* --- RESPONSIVE --- */
+@media (max-width: 900px) {
+  .history-page { width: 100%; padding: 0 10px 40px 10px; }
+  .history-hero-content { flex-direction: column; justify-content: center; text-align: center; gap: 15px; padding: 20px; }
+  .hero-text { align-items: center; }
+  .hero-text h1 { font-size: 28px; }
+  .h-waveform { display: none; } 
+  .history-empty-container { padding: 50px 20px; }
+  .h-meta { flex-direction: column; align-items: flex-start; gap: 4px; }
+  .h-meta-right { text-align: left; }
+}

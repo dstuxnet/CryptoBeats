@@ -1,0 +1,405 @@
+/* --- VARIABLES DE COLOR --- */
+:root {
+  --cb-purple: #A855F7;
+  --cb-cyan: #00E5FF;
+  --cb-bg-dark: #09090b;
+  --cb-card-bg: rgba(255, 255, 255, 0.03);
+  --cb-border: rgba(255, 255, 255, 0.08);
+}
+
+/* --- CONTENEDOR PRINCIPAL --- */
+.cb-page {
+  padding: 40px;
+  max-width: 1100px;
+  margin: 0 auto;
+  color: white;
+  animation: fadeIn 0.6s ease-out;
+}
+
+/* --- HEADER --- */
+.cb-header {
+  display: flex;
+  align-items: center;
+  margin-bottom: 40px;
+}
+
+.cb-back-btn {
+  background: transparent;
+  border: 1px solid var(--cb-border);
+  color: #a1a1aa;
+  cursor: pointer;
+  margin-right: 20px;
+  padding: 8px 16px;
+  border-radius: 8px;
+  font-size: 14px;
+  transition: all 0.3s ease;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.cb-back-btn:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: white;
+  transform: translateX(-5px);
+}
+
+.cb-title {
+  font-size: 32px;
+  font-weight: 800;
+  margin: 0;
+  background: linear-gradient(90deg, #fff, var(--cb-cyan));
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+/* --- TARJETA DE SALDO --- */
+.cb-balance-card {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  background: linear-gradient(135deg, rgba(168, 85, 247, 0.1) 0%, rgba(0, 229, 255, 0.05) 100%);
+  padding: 30px;
+  border-radius: 16px;
+  border: 1px solid var(--cb-border);
+  margin-bottom: 50px;
+  position: relative;
+  overflow: hidden;
+  box-shadow: 0 10px 30px -10px rgba(0, 0, 0, 0.5);
+}
+
+/* Efecto de luz de fondo */
+.cb-balance-card::before {
+  content: '';
+  position: absolute;
+  top: -50%;
+  left: -50%;
+  width: 200%;
+  height: 200%;
+  background: radial-gradient(circle, rgba(0, 229, 255, 0.1) 0%, transparent 60%);
+  animation: rotateBg 10s linear infinite;
+  z-index: 0;
+}
+
+.cb-balance-info, .cb-exchange-rate {
+  position: relative;
+  z-index: 1;
+}
+
+.cb-balance-label {
+  color: #a1a1aa;
+  margin: 0 0 8px 0;
+  font-size: 15px;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+}
+
+.cb-balance-value {
+  font-size: 42px;
+  color: var(--cb-cyan);
+  margin: 0;
+  font-weight: 900;
+  text-shadow: 0 0 20px rgba(0, 229, 255, 0.4);
+}
+
+.cb-exchange-rate p:first-child {
+  color: #a1a1aa;
+  margin: 0 0 5px 0;
+  font-size: 14px;
+}
+
+.cb-exchange-rate p:last-child {
+  margin: 0;
+  font-weight: bold;
+  color: var(--cb-purple);
+}
+
+/* --- MENSAJES DE ALERTA --- */
+.cb-message {
+  padding: 15px;
+  border-radius: 12px;
+  margin-bottom: 30px;
+  text-align: center;
+  font-weight: 500;
+  animation: slideDown 0.4s ease-out;
+}
+
+.cb-message.success {
+  background: rgba(0, 230, 118, 0.1);
+  color: #00e676;
+  border: 1px solid rgba(0, 230, 118, 0.3);
+}
+
+.cb-message.error {
+  background: rgba(239, 68, 68, 0.1);
+  color: #ef4444;
+  border: 1px solid rgba(239, 68, 68, 0.3);
+}
+
+/* --- GRID DE PAQUETES --- */
+.cb-packages-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 25px;
+}
+
+/* --- TARJETAS DE PAQUETES --- */
+.cb-package-card {
+  background: var(--cb-card-bg);
+  border: 1px solid var(--cb-border);
+  border-radius: 20px;
+  padding: 30px 20px;
+  text-align: center;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  transition: all 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+  backdrop-filter: blur(10px);
+  opacity: 0;
+  animation: fadeInUp 0.6s ease-out forwards;
+}
+
+/* Animación escalonada para que aparezcan una por una */
+.cb-package-card:nth-child(1) { animation-delay: 0.1s; }
+.cb-package-card:nth-child(2) { animation-delay: 0.2s; }
+.cb-package-card:nth-child(3) { animation-delay: 0.3s; }
+.cb-package-card:nth-child(4) { animation-delay: 0.4s; }
+
+.cb-package-card:hover {
+  transform: translateY(-10px);
+  border-color: rgba(168, 85, 247, 0.5);
+  box-shadow: 0 20px 40px -15px rgba(168, 85, 247, 0.3);
+  background: rgba(255, 255, 255, 0.05);
+}
+
+/* Tarjeta Popular */
+.cb-package-card.popular {
+  border: 2px solid var(--cb-purple);
+  background: linear-gradient(180deg, rgba(168, 85, 247, 0.05) 0%, rgba(0, 0, 0, 0) 100%);
+  box-shadow: 0 0 30px rgba(168, 85, 247, 0.15);
+}
+
+.cb-package-card.popular:hover {
+  box-shadow: 0 20px 50px -10px rgba(168, 85, 247, 0.4);
+}
+
+/* Etiqueta "Más Popular" con animación de pulso */
+.cb-popular-badge {
+  position: absolute;
+  top: -14px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: linear-gradient(90deg, var(--cb-purple), #d8b4fe);
+  color: white;
+  padding: 6px 16px;
+  border-radius: 20px;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 1px;
+  box-shadow: 0 4px 15px rgba(168, 85, 247, 0.4);
+  animation: pulse 2s infinite;
+}
+
+/* --- CONTENIDO DE LA TARJETA --- */
+.cb-package-title {
+  font-size: 18px;
+  color: #a1a1aa;
+  margin: 0 0 15px 0;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+}
+
+.cb-package-amount {
+  font-size: 36px;
+  font-weight: 900;
+  color: var(--cb-cyan);
+  margin-bottom: 10px;
+  text-shadow: 0 0 15px rgba(0, 229, 255, 0.3);
+}
+
+.cb-package-desc {
+  color: #71717a;
+  font-size: 13px;
+  margin-bottom: 30px;
+}
+
+/* --- BOTÓN DE COMPRA --- */
+.cb-buy-btn {
+  background: #2563eb;
+  color: white;
+  border: none;
+  border-radius: 12px;
+  padding: 15px;
+  font-size: 16px;
+  font-weight: bold;
+  cursor: pointer;
+  position: relative;
+  overflow: hidden;
+  transition: all 0.3s ease;
+  width: 100%;
+}
+
+.cb-buy-btn::after {
+  /* Efecto de brillo */
+  content: '';
+  position: absolute;
+  top: 0;
+  left: -100%;
+  width: 100%;
+  height: 100%;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.2), transparent);
+  transition: all 0.5s ease;
+}
+
+.cb-buy-btn:hover::after {
+  left: 100%;
+}
+
+.cb-buy-btn:hover {
+  background: #1d4ed8;
+  transform: scale(1.02);
+}
+
+.cb-package-card.popular .cb-buy-btn {
+  background: var(--cb-purple);
+}
+
+.cb-package-card.popular .cb-buy-btn:hover {
+  background: #9333ea;
+}
+
+.cb-buy-btn:disabled {
+  opacity: 0.7;
+  cursor: not-allowed;
+  transform: none;
+}
+
+/* Spinner de carga dentro del botón */
+.cb-buy-btn.loading {
+  color: transparent;
+}
+
+.cb-buy-btn.loading::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 20px;
+  height: 20px;
+  margin: -10px 0 0 -10px;
+  border: 3px solid rgba(255, 255, 255, 0.3);
+  border-top-color: white;
+  border-radius: 50%;
+  animation: spin 1s linear infinite;
+}
+
+/* --- FOOTER INFO --- */
+.cb-footer-info {
+  margin-top: 50px;
+  color: #52525b;
+  font-size: 14px;
+  text-align: center;
+  padding: 20px;
+  border-top: 1px solid var(--cb-border);
+}
+
+/* --- ANIMACIONES KEYFRAMES --- */
+@keyframes fadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes fadeInUp {
+  from {
+    opacity: 0;
+    transform: translateY(30px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes slideDown {
+  from {
+    opacity: 0;
+    transform: translateY(-20px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes pulse {
+  0% { transform: translateX(-50%) scale(1); box-shadow: 0 0 0 0 rgba(168, 85, 247, 0.7); }
+  70% { transform: translateX(-50%) scale(1.05); box-shadow: 0 0 0 10px rgba(168, 85, 247, 0); }
+  100% { transform: translateX(-50%) scale(1); box-shadow: 0 0 0 0 rgba(168, 85, 247, 0); }
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+@keyframes rotateBg {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+/* --- ESTILOS PARA LA TARJETA PERSONALIZADA --- */
+.custom-card {
+  border: 1px dashed #555; /* Un borde distinto para indicar que es diferente */
+}
+
+.custom-card:hover {
+  border-color: var(--cb-cyan);
+}
+
+.custom-input-wrapper {
+  display: flex;
+  align-items: center;
+  background: #111;
+  border: 1px solid #333;
+  border-radius: 8px;
+  padding: 12px 15px;
+  margin-bottom: 15px;
+  transition: border-color 0.3s;
+}
+
+.custom-input-wrapper:focus-within {
+  border-color: var(--cb-cyan);
+}
+
+.custom-input-wrapper input {
+  background: transparent;
+  border: none;
+  color: white;
+  font-size: 20px;
+  font-weight: bold;
+  width: 100%;
+  outline: none;
+}
+
+/* Quita las flechas del input number para que se vea más limpio */
+.custom-input-wrapper input::-webkit-outer-spin-button,
+.custom-input-wrapper input::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+.custom-input-wrapper span {
+  color: var(--cb-cyan);
+  font-weight: 900;
+  font-size: 18px;
+}
+
+.custom-price {
+  color: #a1a1aa;
+  font-size: 15px;
+  margin-bottom: 20px;
+}
+
+.custom-price strong {
+  color: white;
+  font-size: 18px;
+}

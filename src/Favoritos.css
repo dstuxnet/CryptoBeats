@@ -1,0 +1,397 @@
+/* --- ANIMACIONES SUAVES --- */
+@keyframes fadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes softFadeInUp {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* --- CONTENEDOR PRINCIPAL --- */
+.favorites-page {
+  padding: 40px;
+  max-width: 1200px;
+  margin: 0 auto;
+  color: white;
+  animation: fadeIn 0.5s ease-out forwards;
+}
+
+/* --- HEADER Y BOTÓN VOLVER --- */
+.favorites-header {
+  display: flex;
+  align-items: center;
+  justify-content: center; /* Centra el título */
+  margin-bottom: 30px;
+  position: relative;
+  padding-top: 10px; /* Un poco de espacio extra arriba */
+}
+
+.favorites-header h1 {
+  font-size: 38px; /* Aumentado de 28px a 38px para que resalte más */
+  font-weight: 800;
+  margin: 0;
+  text-align: center;
+  letter-spacing: -0.5px; /* Un toque más elegante y compacto */
+  opacity: 0;
+  animation: softFadeInUp 0.6s ease-out 0.1s forwards;
+}
+
+.back-btn {
+  position: absolute;
+  left: 0;
+  top: 50%;
+  transform: translateY(-50%); /* Centrado verticalmente con el título */
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid #333;
+  color: #a1a1aa;
+  padding: 8px 16px;
+  border-radius: 20px;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.3s ease;
+  opacity: 0;
+  animation: fadeIn 0.5s ease-out forwards;
+}
+
+.back-btn:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: white;
+  border-color: #555;
+}
+
+.back-btn svg {
+  transition: transform 0.2s ease;
+}
+
+.back-btn:hover svg {
+  transform: translateX(-3px);
+}
+
+/* --- BARRA DE HERRAMIENTAS --- */
+.favorites-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 20px;
+  border-bottom: 1px solid #333;
+  padding-bottom: 15px;
+  opacity: 0;
+  animation: softFadeInUp 0.6s ease-out 0.15s forwards;
+}
+
+.search-container {
+  display: flex;
+  align-items: center;
+  background: #1a1a1a;
+  padding: 8px 15px;
+  border-radius: 8px;
+  width: 300px;
+  border: 1px solid transparent;
+  transition: border-color 0.3s ease;
+}
+
+/* Quitamos el morado al enfocar, ahora es un gris claro */
+.search-container:focus-within {
+  border-color: #555; 
+}
+
+.search-container input {
+  background: transparent;
+  border: none;
+  color: white;
+  outline: none;
+  width: 100%;
+  font-size: 14px;
+}
+
+.sort-container {
+  display: flex;
+  align-items: center;
+  gap: 15px;
+}
+
+.sort-container span {
+  color: #aaa;
+  font-size: 14px;
+}
+
+.sort-container select {
+  background: #1a1a1a;
+  color: white;
+  border: 1px solid #333;
+  padding: 8px 12px;
+  border-radius: 6px;
+  cursor: pointer;
+  outline: none;
+}
+
+/* Quitamos el morado al enfocar, ahora es un gris claro */
+.sort-container select:focus {
+  border-color: #555;
+}
+
+/* --- LISTA DE FAVORITOS --- */
+.favorites-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.empty-favorites {
+  text-align: center;
+  padding: 50px;
+  color: #888;
+  animation: fadeIn 0.5s ease-out forwards;
+}
+
+/* --- FILA DE FAVORITO --- */
+.favorite-row {
+  display: flex;
+  align-items: center;
+  padding: 15px;
+  background: #111;
+  border-radius: 10px;
+  cursor: pointer;
+  border: 1px solid transparent;
+  opacity: 0;
+  animation: softFadeInUp 0.5s ease-out forwards;
+  transition: background-color 0.3s ease, border-color 0.3s ease, transform 0.3s ease;
+}
+
+/* Animación en cascada muy sutil */
+.favorite-row:nth-child(1) { animation-delay: 0.2s; }
+.favorite-row:nth-child(2) { animation-delay: 0.25s; }
+.favorite-row:nth-child(3) { animation-delay: 0.3s; }
+.favorite-row:nth-child(4) { animation-delay: 0.35s; }
+.favorite-row:nth-child(5) { animation-delay: 0.4s; }
+.favorite-row:nth-child(n+6) { animation-delay: 0.45s; }
+
+/* Hover sin morado, solo un borde gris sutil */
+.favorite-row:hover {
+  background-color: #1a1a1a;
+  border-color: #444; 
+  transform: translateX(4px); 
+}
+
+.favorite-info-left {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  flex: 1;
+}
+
+.favorite-number {
+  color: #666;
+  width: 20px;
+  text-align: center;
+  font-weight: 600;
+}
+
+.favorite-cover-container {
+  position: relative;
+  width: 60px;
+  height: 60px;
+  border-radius: 6px;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.favorite-cover-container img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.play-overlay {
+  position: absolute;
+  top: 0; left: 0; width: 100%; height: 100%;
+  background: rgba(0,0,0,0.5);
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  opacity: 0;
+  transition: opacity 0.2s ease, background 0.2s ease;
+}
+
+.favorite-row:hover .play-overlay,
+.play-overlay.playing {
+  opacity: 1;
+}
+
+/* Hover del play ahora es oscuro en lugar de morado */
+.favorite-row:hover .play-overlay {
+  background: rgba(0, 0, 0, 0.75); 
+}
+
+.favorite-details {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.favorite-title-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.favorite-title-row h3 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: bold;
+}
+
+.favorite-tags {
+  display: flex;
+  gap: 5px;
+}
+
+.favorite-tags span {
+  background: #222;
+  color: #aaa;
+  padding: 2px 8px;
+  border-radius: 12px;
+  font-size: 11px;
+}
+
+.favorite-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: #888;
+  font-size: 13px;
+}
+
+/* --- ACCIONES (PRECIO Y CORAZÓN) --- */
+.favorite-actions {
+  display: flex;
+  align-items: center;
+  gap: 15px;
+}
+
+.favorite-price-wrapper {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.favorite-discount-badge {
+  background: #ef4444;
+  color: white;
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: bold;
+}
+
+.favorite-buy-btn {
+  background: #2563eb;
+  color: white;
+  border: none;
+  border-radius: 6px;
+  padding: 8px 16px;
+  font-weight: bold;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  transition: background 0.2s ease, box-shadow 0.2s ease;
+}
+
+.favorite-row:hover .favorite-buy-btn {
+  box-shadow: 0 0 12px rgba(37, 99, 235, 0.4);
+}
+
+.favorite-heart-btn {
+  background: none;
+  border: none;
+  cursor: pointer;
+  color: #ef4444;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.2s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+}
+
+.favorite-heart-btn:hover {
+  transform: scale(1.2);
+}
+
+/* --- MODAL DE CONFIRMACIÓN --- */
+.custom-modal-overlay {
+  position: fixed;
+  top: 0; left: 0; right: 0; bottom: 0;
+  background: rgba(0, 0, 0, 0.7);
+  backdrop-filter: blur(4px);
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  z-index: 9999;
+  animation: fadeIn 0.2s ease;
+}
+
+.custom-modal {
+  background: #1a1a1a;
+  border: 1px solid #333;
+  border-radius: 12px;
+  padding: 25px;
+  width: 90%;
+  max-width: 400px;
+  box-shadow: 0 20px 40px rgba(0,0,0,0.8);
+  text-align: center;
+  animation: softFadeInUp 0.3s ease-out;
+}
+
+.custom-modal h3 {
+  font-size: 20px;
+  margin-bottom: 15px;
+  color: white;
+}
+
+.custom-modal p {
+  font-size: 14px;
+  color: #a1a1aa;
+  margin-bottom: 25px;
+  line-height: 1.5;
+}
+
+.custom-modal-buttons {
+  display: flex;
+  gap: 10px;
+  justify-content: center;
+}
+
+.custom-modal-buttons button {
+  padding: 10px 20px;
+  border-radius: 8px;
+  font-weight: bold;
+  cursor: pointer;
+  border: none;
+  flex: 1;
+  transition: all 0.2s;
+}
+
+.btn-modal-cancel {
+  background: #333;
+  color: #fff;
+}
+
+.btn-modal-cancel:hover {
+  background: #444;
+}
+
+.btn-modal-danger {
+  background: #ef4444;
+  color: #fff;
+}
+
+.btn-modal-danger:hover {
+  background: #dc2626;
+}
