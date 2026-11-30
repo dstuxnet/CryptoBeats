@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
-import './Beats.css';
+import './beats.css';
 
 // Multiplicador de USDT a CB
 const CB_MULTIPLIER = 7;

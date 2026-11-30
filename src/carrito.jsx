@@ -4,7 +4,7 @@ import { supabase } from './supabaseClient';
 import { GetObjectCommand } from '@aws-sdk/client-s3'; 
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner'; 
 import { filebase } from './filebaseClient'; 
-import './Carrito.css';
+import './carrito.css';
 
 const CB_MULTIPLIER = 7;
 

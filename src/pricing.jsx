@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import './Pricing.css';
+import './pricing.css';
 import { supabase } from './supabaseClient'; // Asegúrate de que esta ruta sea correcta
 
 export default function Pricing({ onBack, onGoToMyBeats }) {
