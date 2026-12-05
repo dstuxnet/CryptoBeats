@@ -1,8 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
 import { supabase } from './supabaseClient';
-import { filebase } from './filebaseClient';
-import { GetObjectCommand, DeleteObjectCommand } from '@aws-sdk/client-s3';
-import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { initSia, Builder, AppKey } from '@siafoundation/sia-storage';
 import './Moderation.css';
 
@@ -12,7 +9,7 @@ export default function Moderation({ onBack, onViewBeat, onGoToUser }) {
   const [activeTab, setActiveTab] = useState('pending'); 
   const [pendingBeats, setPendingBeats] = useState([]);
   const [reports, setReports] = useState([]);
-  const [withdrawals, setWithdrawals] = useState([]); // <-- NUEVO ESTADO
+  const [withdrawals, setWithdrawals] = useState([]);
   const [loading, setLoading] = useState(true);
   const [playingId, setPlayingId] = useState(null);
   const audioRef = useRef(null);
@@ -61,14 +58,14 @@ export default function Moderation({ onBack, onViewBeat, onGoToUser }) {
 
     if (!reportsError && reportsData) setReports(reportsData);
 
-    // 3. Solicitudes de Retiro (NUEVO)
+    // 3. Solicitudes de Retiro
     const { data: withdrawalsData, error: withdrawalsError } = await supabase
       .from('withdrawal_requests')
       .select(`
         *,
         profiles (username, avatar_url)
       `)
-      .order('status', { ascending: true }) // Pendientes primero
+      .order('status', { ascending: true }) 
       .order('created_at', { ascending: false });
 
     if (!withdrawalsError && withdrawalsData) setWithdrawals(withdrawalsData);
@@ -81,6 +78,7 @@ export default function Moderation({ onBack, onViewBeat, onGoToUser }) {
     return () => { if (audioRef.current) audioRef.current.pause(); };
   }, []);
 
+  // --- REPRODUCCIÓN SEGURA CON SUPABASE FUNCTIONS ---
   const playAudio = async (id, previewUrl) => {
     if (playingId === id) {
       audioRef.current.pause();
@@ -91,31 +89,47 @@ export default function Moderation({ onBack, onViewBeat, onGoToUser }) {
       const fileKey = previewUrl.split('mixut-previews.s3.filebase.io/')[1];
       if (!fileKey) throw new Error("Formato de URL inválido");
 
-      const command = new GetObjectCommand({ Bucket: 'mixut-previews', Key: fileKey });
-      const signedUrl = await getSignedUrl(filebase, command, { expiresIn: 3600 });
+      // Pedir URL firmada a la función de Supabase
+      const { data, error } = await supabase.functions.invoke('filebase-manager', {
+        body: { action: 'download', bucket: 'mixut-previews', key: fileKey }
+      });
+      if (error) throw new Error("Error al generar URL segura");
 
       if (audioRef.current) audioRef.current.pause();
-      audioRef.current = new Audio(signedUrl);
+      audioRef.current = new Audio(data.signedUrl);
       audioRef.current.play().catch(e => showAlert("No se pudo reproducir el audio.", "Error"));
       
       setPlayingId(id);
       audioRef.current.onended = () => setPlayingId(null);
     } catch (error) {
+      console.error(error);
       showAlert("Error de conexión al cargar el audio.", "Error");
     }
+  };
+
+  // --- BORRADO SEGURO CON SUPABASE FUNCTIONS ---
+  const deleteFileSecurely = async (key) => {
+    const { error } = await supabase.functions.invoke('filebase-manager', {
+      body: { action: 'delete', bucket: 'mixut-previews', key: key }
+    });
+    if (error) console.error("Error al borrar archivo de Filebase:", error);
   };
 
   const processDelete = async (beat) => {
     try {
       if (beat.preview_url) {
         const fileKey = beat.preview_url.split('mixut-previews.s3.filebase.io/')[1];
-        if (fileKey) await filebase.send(new DeleteObjectCommand({ Bucket: 'mixut-previews', Key: fileKey })).catch(console.error);
+        if (fileKey) await deleteFileSecurely(fileKey);
       }
       if (beat.cover_url) {
         const coverFileName = beat.cover_url.split('/').pop();
         if (coverFileName) await supabase.storage.from('covers').remove([coverFileName]).catch(console.error);
       }
       if (beat.master_sia_id) {
+        // Borrar de Filebase usando la función segura
+        await deleteFileSecurely(beat.master_sia_id);
+
+        // Borrar de Sia (Mantenemos la lógica original)
         try {
           const savedAppKey = localStorage.getItem('sia_appKey');
           if (savedAppKey) {
@@ -183,7 +197,7 @@ export default function Moderation({ onBack, onViewBeat, onGoToUser }) {
       
       showAlert('Retiro completado exitosamente.', 'Éxito');
       setTxModal({ isOpen: false, withdrawalId: null, txHash: '' });
-      fetchData(); // Recargar datos
+      fetchData();
     } catch (error) {
       showAlert('Error al actualizar: ' + error.message, 'Error');
     } finally {
@@ -195,14 +209,12 @@ export default function Moderation({ onBack, onViewBeat, onGoToUser }) {
     showConfirm('¿Rechazar este retiro? Se le devolverán los CB al usuario.', async () => {
       setProcessingWithdrawal(withdrawal.id);
       try {
-        // 1. Devolver los CB usando la función RPC que ya tenemos
         const { error: rpcError } = await supabase.rpc('increment_cb_balance', {
           user_id: withdrawal.user_id,
           amount: withdrawal.cb_amount
         });
         if (rpcError) throw rpcError;
 
-        // 2. Cambiar estado a rechazado
         const { error: updateError } = await supabase
           .from('withdrawal_requests')
           .update({ status: 'rejected' })
@@ -277,13 +289,11 @@ export default function Moderation({ onBack, onViewBeat, onGoToUser }) {
     }, 'Enviar Notificación Masiva');
   };
 
-  // Contador de retiros pendientes
   const pendingWithdrawalsCount = withdrawals.filter(w => w.status === 'pending').length;
 
   return (
     <div className="moderation-page">
       
-      {/* MODAL DE CONFIRMACIÓN / ALERTA GENERAL */}
       {modalState.isOpen && (
         <div className="custom-modal-overlay" style={{ zIndex: 3000 }}>
           <div className="custom-modal">
@@ -304,7 +314,6 @@ export default function Moderation({ onBack, onViewBeat, onGoToUser }) {
         </div>
       )}
 
-      {/* MODAL PARA INGRESAR EL TX HASH DEL RETIRO */}
       {txModal.isOpen && (
         <div className="custom-modal-overlay" style={{ zIndex: 3000 }}>
           <div className="custom-modal" style={{ maxWidth: '450px' }}>
@@ -340,15 +349,7 @@ export default function Moderation({ onBack, onViewBeat, onGoToUser }) {
       <div className="moderation-tabs">
         <button className={`mod-tab ${activeTab === 'pending' ? 'active' : ''}`} onClick={() => setActiveTab('pending')}>Beats Pendientes <span className="tab-badge">{pendingBeats.length}</span></button>
         <button className={`mod-tab ${activeTab === 'reports' ? 'active' : ''}`} onClick={() => setActiveTab('reports')}>Reportes <span className="tab-badge" style={{ background: reports.length > 0 ? '#ef4444' : '#333' }}>{reports.length}</span></button>
-        
-        {/* NUEVA PESTAÑA DE RETIROS */}
-        <button className={`mod-tab ${activeTab === 'withdrawals' ? 'active' : ''}`} onClick={() => setActiveTab('withdrawals')}>
-          Retiros 
-          <span className="tab-badge" style={{ background: pendingWithdrawalsCount > 0 ? '#A855F7' : '#333' }}>
-            {pendingWithdrawalsCount}
-          </span>
-        </button>
-
+        <button className={`mod-tab ${activeTab === 'withdrawals' ? 'active' : ''}`} onClick={() => setActiveTab('withdrawals')}>Retiros <span className="tab-badge" style={{ background: pendingWithdrawalsCount > 0 ? '#A855F7' : '#333' }}>{pendingWithdrawalsCount}</span></button>
         <button className={`mod-tab ${activeTab === 'broadcast' ? 'active' : ''}`} onClick={() => setActiveTab('broadcast')}>Enviar Notificación Global</button>
       </div>
 
@@ -356,9 +357,6 @@ export default function Moderation({ onBack, onViewBeat, onGoToUser }) {
         <p style={{ color: '#a1a1aa', marginTop: '20px' }}>Cargando datos...</p>
       ) : (
         <>
-          {/* ======================================================== */}
-          {/* VISTA: BEATS PENDIENTES */}
-          {/* ======================================================== */}
           {activeTab === 'pending' && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '15px', marginTop: '20px' }}>
               {pendingBeats.length === 0 ? (
@@ -392,9 +390,6 @@ export default function Moderation({ onBack, onViewBeat, onGoToUser }) {
             </div>
           )}
 
-          {/* ======================================================== */}
-          {/* VISTA: REPORTES */}
-          {/* ======================================================== */}
           {activeTab === 'reports' && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '15px', marginTop: '20px' }}>
               {reports.length === 0 ? (
@@ -430,9 +425,6 @@ export default function Moderation({ onBack, onViewBeat, onGoToUser }) {
             </div>
           )}
 
-          {/* ======================================================== */}
-          {/* VISTA: RETIROS (NUEVO) */}
-          {/* ======================================================== */}
           {activeTab === 'withdrawals' && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '15px', marginTop: '20px' }}>
               {withdrawals.length === 0 ? (
@@ -445,7 +437,6 @@ export default function Moderation({ onBack, onViewBeat, onGoToUser }) {
                     
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '15px' }}>
                       
-                      {/* Info del Usuario */}
                       <div style={{ display: 'flex', alignItems: 'center', gap: '15px' }}>
                         <img 
                           src={w.profiles?.avatar_url || `https://ui-avatars.com/api/?name=${w.profiles?.username || 'U'}&background=random`} 
@@ -458,7 +449,6 @@ export default function Moderation({ onBack, onViewBeat, onGoToUser }) {
                         </div>
                       </div>
 
-                      {/* Monto */}
                       <div style={{ textAlign: 'right' }}>
                         <h3 style={{ margin: 0, color: '#00e676', fontSize: '20px' }}>{w.usdt_amount} USDT</h3>
                         <span style={{ fontSize: '12px', color: '#a855f7', fontWeight: 'bold' }}>-{w.cb_amount} CB</span>
@@ -482,7 +472,6 @@ export default function Moderation({ onBack, onViewBeat, onGoToUser }) {
                       </div>
                     </div>
 
-                    {/* Footer con Acciones */}
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '15px' }}>
                       <div>
                         {w.status === 'completed' && <span style={{ color: '#00e676', fontWeight: 'bold', fontSize: '14px' }}>✓ Completado</span>}
@@ -517,9 +506,6 @@ export default function Moderation({ onBack, onViewBeat, onGoToUser }) {
             </div>
           )}
 
-          {/* ======================================================== */}
-          {/* VISTA: NOTIFICACIONES GLOBALES */}
-          {/* ======================================================== */}
           {activeTab === 'broadcast' && (
             <div style={{ marginTop: '20px', background: '#1a1a1a', padding: '30px', borderRadius: '12px', border: '1px solid #27272a', maxWidth: '800px', margin: '20px auto 0 auto' }}>
               <h2 style={{ marginBottom: '10px', color: '#A855F7' }}>Enviar Notificación Global</h2>

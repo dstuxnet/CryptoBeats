@@ -1,8 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { supabase } from './supabaseClient';
-import { filebase } from './filebaseClient'; 
-import { GetObjectCommand, DeleteObjectCommand, PutObjectCommand } from '@aws-sdk/client-s3';
-import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import Cropper from 'react-easy-crop'; 
 import UploadBeat from './UploadBeat'; 
 import './MyBeats.css';
@@ -102,7 +99,6 @@ export default function MyBeats({ session, userPlan, onBack }) {
     } catch (error) {
       console.error("Error al cargar beats:", error);
     } finally {
-      // ESTO ES CLAVE: Se ejecuta SIEMPRE, pase lo que pase
       setLoadingBeats(false);
     }
   };
@@ -131,6 +127,7 @@ export default function MyBeats({ session, userPlan, onBack }) {
     setShowUploadModal(true);
   };
 
+  // --- NUEVA LÓGICA DE REPRODUCCIÓN SEGURA ---
   const playAudio = async (id, previewUrl) => {
     if (playingId === id) {
       audioRef.current.pause();
@@ -140,16 +137,30 @@ export default function MyBeats({ session, userPlan, onBack }) {
     try {
       const fileKey = previewUrl.split('mixut-previews.s3.filebase.io/')[1];
       if (!fileKey) throw new Error("Formato de URL no válido");
-      const command = new GetObjectCommand({ Bucket: 'mixut-previews', Key: fileKey });
-      const signedUrl = await getSignedUrl(filebase, command, { expiresIn: 3600 });
+
+      // Pedir URL firmada a Supabase (Descarga)
+      const { data, error } = await supabase.functions.invoke('filebase-manager', {
+        body: { action: 'download', bucket: 'mixut-previews', key: fileKey }
+      });
+      if (error) throw new Error("Error al generar URL segura");
+
       if (audioRef.current) audioRef.current.pause();
-      audioRef.current = new Audio(signedUrl);
+      audioRef.current = new Audio(data.signedUrl);
       audioRef.current.play().catch(error => showAlert("No se pudo reproducir el audio.", "Error de Audio"));
       setPlayingId(id);
       audioRef.current.onended = () => setPlayingId(null);
     } catch (error) {
+      console.error(error);
       showAlert("Error de conexión al intentar cargar el audio.", "Error");
     }
+  };
+
+  // --- NUEVA LÓGICA DE BORRADO SEGURO ---
+  const deleteFileSecurely = async (key) => {
+    const { error } = await supabase.functions.invoke('filebase-manager', {
+      body: { action: 'delete', bucket: 'mixut-previews', key: key }
+    });
+    if (error) console.error("Error al borrar archivo de Filebase:", error);
   };
 
   const processDelete = async (beat) => {
@@ -158,10 +169,10 @@ export default function MyBeats({ session, userPlan, onBack }) {
     try {
       if (beat.preview_url) {
         const fileKey = beat.preview_url.split('mixut-previews.s3.filebase.io/')[1];
-        if (fileKey) await filebase.send(new DeleteObjectCommand({ Bucket: 'mixut-previews', Key: fileKey })).catch(e => console.error(e));
+        if (fileKey) await deleteFileSecurely(fileKey);
       }
       if (beat.master_sia_id) {
-        await filebase.send(new DeleteObjectCommand({ Bucket: 'mixut-previews', Key: beat.master_sia_id })).catch(e => console.error(e));
+        await deleteFileSecurely(beat.master_sia_id);
       }
       if (beat.cover_url) {
         const coverFileName = beat.cover_url.split('/').pop();
@@ -243,10 +254,23 @@ export default function MyBeats({ session, userPlan, onBack }) {
         newCoverUrl = data.publicUrl;
       }
 
+      // --- NUEVA LÓGICA DE SUBIDA SEGURA AL EDITAR ---
       if (editPreviewFile) {
         const previewKey = `previews/${Date.now()}-${editPreviewFile.name}`;
-        const editPreviewBuffer = await editPreviewFile.arrayBuffer();
-        await filebase.send(new PutObjectCommand({ Bucket: 'mixut-previews', Key: previewKey, Body: editPreviewBuffer, ContentType: 'audio/mpeg' }));
+        
+        // 1. Pedir URL firmada
+        const { data: uploadData, error: uploadError } = await supabase.functions.invoke('filebase-manager', {
+          body: { action: 'upload', bucket: 'mixut-previews', key: previewKey, contentType: 'audio/mpeg' }
+        });
+        if (uploadError) throw new Error("Error al generar URL de subida");
+
+        // 2. Subir archivo
+        await fetch(uploadData.signedUrl, {
+          method: 'PUT',
+          body: editPreviewFile,
+          headers: { 'Content-Type': 'audio/mpeg' }
+        });
+
         newPreviewUrl = `https://mixut-previews.s3.filebase.io/${previewKey}`;
       }
 
@@ -496,11 +520,11 @@ export default function MyBeats({ session, userPlan, onBack }) {
                 </div>
                 <div className="form-group">
                   <label>Precio (USDT)</label>
-                  <input type="number" value={editForm.price} onChange={e => setEditForm({...editForm, price: e.target.value})} required />
+                  <input type="number" value={editForm.price} onChange={e => setEditForm({...editForm, price: e.target.value})} required min="0.01" />
                 </div>
                 <div className="form-group">
                   <label>BPM</label>
-                  <input type="number" value={editForm.bpm} onChange={e => setEditForm({...editForm, bpm: e.target.value})} required maxLength={3} />
+                  <input type="number" value={editForm.bpm} onChange={e => setEditForm({...editForm, bpm: e.target.value})} required min="1" maxLength={3} />
                 </div>
                 <div className="form-group">
                   <label>Key</label>
@@ -521,12 +545,12 @@ export default function MyBeats({ session, userPlan, onBack }) {
                 {editForm.coupon && (
                   <div className={`form-group ${!currentLimits.canCoupon ? 'locked-feature' : ''}`}>
                     <label>Descuento del Cupón (%)</label>
-                    <input type="number" value={editForm.couponDiscount} onChange={e => setEditForm({...editForm, couponDiscount: e.target.value})} placeholder="Ej: 10" disabled={!currentLimits.canCoupon} maxLength={2} />
+                    <input type="number" value={editForm.couponDiscount} onChange={e => setEditForm({...editForm, couponDiscount: e.target.value})} placeholder="Ej: 10" disabled={!currentLimits.canCoupon} min="1" max="100" maxLength={3} />
                   </div>
                 )}
                 <div className={`form-group ${!currentLimits.canDiscount ? 'locked-feature' : ''}`}>
                   <label>Descuento General (%)</label>
-                  <input type="number" value={editForm.discount} onChange={e => setEditForm({...editForm, discount: e.target.value})} disabled={!currentLimits.canDiscount} maxLength={2} />
+                  <input type="number" value={editForm.discount} onChange={e => setEditForm({...editForm, discount: e.target.value})} disabled={!currentLimits.canDiscount} min="1" max="100" maxLength={3} />
                 </div>
                 {editForm.discount && currentLimits.canDiscount && (
                   <div className="form-group full-width">

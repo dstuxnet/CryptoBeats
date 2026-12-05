@@ -1,7 +1,5 @@
 import React, { useState, useEffect } from 'react';
 import { supabase } from './supabaseClient';
-import { filebase } from './filebaseClient';
-import { PutObjectCommand } from '@aws-sdk/client-s3';
 import Cropper from 'react-easy-crop';
 import { jsPDF } from 'jspdf'; 
 import './UploadBeat.css'; 
@@ -65,19 +63,15 @@ export default function UploadBeat({ isOpen, onClose, session, userPlan, onSucce
     }
   }, [isOpen]);
 
-  // --- LÓGICA ACTUALIZADA PARA BLOQUEAR NEGATIVOS ---
   const handleInputChange = (e) => {
     let { name, value, type, checked } = e.target;
     
-    // Bloquear cupones a máximo 5 letras
     if (name === 'coupon') value = value.slice(0, 5).toUpperCase();
     
-    // Evitar números negativos en los campos numéricos
     if (['price', 'bpm', 'couponDiscount', 'discount'].includes(name)) {
       if (value.includes('-')) {
-        value = value.replace(/-/g, ''); // Quita el signo menos si se escribe
+        value = value.replace(/-/g, ''); 
       }
-      // Validar que los porcentajes no superen el 100%
       if (['couponDiscount', 'discount'].includes(name) && Number(value) > 100) {
         value = 100;
       }
@@ -128,7 +122,6 @@ export default function UploadBeat({ isOpen, onClose, session, userPlan, onSucce
     if (!formData.previewFile) return showAlert('Debes subir un MP3 (Preview).', 'Faltan datos');
     if (!formData.zipFile) return showAlert('Debes subir el ZIP (Máster).', 'Faltan datos');
     
-    // Validación extra de seguridad al avanzar
     if (Number(formData.price) <= 0) return showAlert('El precio debe ser mayor a 0.', 'Error');
     if (Number(formData.bpm) <= 0) return showAlert('El BPM debe ser mayor a 0.', 'Error');
 
@@ -148,21 +141,39 @@ export default function UploadBeat({ isOpen, onClose, session, userPlan, onSucce
       if (valError) throw new Error("Error en validación: " + valError.message);
       if (valData.error) throw new Error(valData.error);
 
-      // 1. Subir Portada
+      // 1. Subir Portada (A Supabase Storage)
       const coverFileName = `${session.user.id}-${Date.now()}.jpg`;
       const { error: coverError } = await supabase.storage.from('covers').upload(coverFileName, formData.cover);
       if (coverError) throw new Error("Error subiendo portada: " + coverError.message);
       const { data: publicUrlData } = supabase.storage.from('covers').getPublicUrl(coverFileName);
 
-      // 2. Subir Preview
+      // 2. Subir Preview (A Filebase de forma segura)
       const previewKey = `previews/${Date.now()}-${formData.previewFile.name}`;
-      const previewBuffer = await formData.previewFile.arrayBuffer();
-      await filebase.send(new PutObjectCommand({ Bucket: 'mixut-previews', Key: previewKey, Body: previewBuffer, ContentType: 'audio/mpeg' }));
       
-      // 3. Subir ZIP
+      const { data: previewData, error: previewError } = await supabase.functions.invoke('filebase-manager', {
+        body: { action: 'upload', bucket: 'mixut-previews', key: previewKey, contentType: 'audio/mpeg' }
+      });
+      if (previewError) throw new Error("Error al generar URL segura para el Preview");
+
+      await fetch(previewData.signedUrl, {
+        method: 'PUT',
+        body: formData.previewFile,
+        headers: { 'Content-Type': 'audio/mpeg' }
+      });
+      
+      // 3. Subir ZIP (A Filebase de forma segura)
       const masterKey = `masters/${Date.now()}-${formData.zipFile.name}`;
-      const zipBuffer = await formData.zipFile.arrayBuffer();
-      await filebase.send(new PutObjectCommand({ Bucket: 'mixut-previews', Key: masterKey, Body: zipBuffer, ContentType: 'application/zip' }));
+      
+      const { data: zipData, error: zipError } = await supabase.functions.invoke('filebase-manager', {
+        body: { action: 'upload', bucket: 'mixut-previews', key: masterKey, contentType: 'application/zip' }
+      });
+      if (zipError) throw new Error("Error al generar URL segura para el ZIP");
+
+      await fetch(zipData.signedUrl, {
+        method: 'PUT',
+        body: formData.zipFile,
+        headers: { 'Content-Type': 'application/zip' }
+      });
 
       // 4. GENERAR PDF DE LICENCIA
       const doc = new jsPDF();
@@ -204,14 +215,14 @@ export default function UploadBeat({ isOpen, onClose, session, userPlan, onSucce
       if (pdfError) throw new Error("Error subiendo PDF: " + pdfError.message);
       const { data: pdfUrlData } = supabase.storage.from('licenses').getPublicUrl(pdfFileName);
 
-      // 6. Guardar en BD
+      // 6. Guardar en BD (Usando las nuevas rutas)
       const { error: dbError } = await supabase.from('beats').insert({
         producer_id: session.user.id, title: formData.title, description: formData.description,
         bpm: parseInt(formData.bpm), key: formData.key, tags: formData.tags,
         price: parseFloat(formData.price), 
         preview_url: `https://mixut-previews.s3.filebase.io/${previewKey}`, 
         cover_url: publicUrlData.publicUrl, 
-        master_sia_id: masterKey,
+        master_sia_id: masterKey, // Se guarda la ruta (key) del máster
         status: 'pending', 
         coupon: formData.coupon || null, 
         coupon_discount: formData.couponDiscount ? parseInt(formData.couponDiscount) : 0,
@@ -267,13 +278,11 @@ export default function UploadBeat({ isOpen, onClose, session, userPlan, onSucce
                 </div>
                 <div className="form-group">
                   <label>Precio (USDT) *</label>
-                  {/* AGREGADO min="0.01" */}
                   <input type="number" name="price" value={formData.price} onChange={handleInputChange} placeholder="Ej: 25" required min="0.01" step="0.01" />
                   <span style={{ fontSize: '12px', color: '#A855F7', marginTop: '4px' }}>Equivale a {formData.price ? (formData.price * CB_MULTIPLIER).toLocaleString() : 0} CB</span>
                 </div>
                 <div className="form-group">
                   <label>BPM *</label>
-                  {/* AGREGADO min="1" */}
                   <input type="number" name="bpm" value={formData.bpm} onChange={handleInputChange} placeholder="Ej: 140" required min="1" maxLength={3} />
                 </div>
                 <div className="form-group">
@@ -289,7 +298,6 @@ export default function UploadBeat({ isOpen, onClose, session, userPlan, onSucce
                   <textarea name="description" value={formData.description} onChange={handleInputChange} placeholder="Describe el vibe de tu beat..." maxLength={300} rows="3"></textarea>
                 </div>
 
-                {/* CUPÓN (BLOQUEADO POR PLAN) */}
                 <div className={`form-group ${!currentLimits.canCoupon ? 'locked-feature' : ''}`}>
                   <label>
                     Cupón
@@ -300,22 +308,18 @@ export default function UploadBeat({ isOpen, onClose, session, userPlan, onSucce
                 {formData.coupon && currentLimits.canCoupon && (
                   <div className="form-group">
                     <label>Descuento del Cupón (%)</label>
-                    {/* AGREGADO min="1" max="100" */}
                     <input type="number" name="couponDiscount" value={formData.couponDiscount} onChange={handleInputChange} placeholder="Ej: 10" min="1" max="100" maxLength={3} />
                   </div>
                 )}
 
-                {/* DESCUENTO GENERAL (BLOQUEADO POR PLAN) */}
                 <div className={`form-group ${!currentLimits.canDiscount ? 'locked-feature' : ''}`}>
                   <label>
                     Descuento General (%)
                     {!currentLimits.canDiscount && <span className="locked-badge">🔒 Requiere Plan Inicial+</span>}
                   </label>
-                  {/* AGREGADO min="1" max="100" */}
                   <input type="number" name="discount" value={formData.discount} onChange={handleInputChange} placeholder="Ej: 20" disabled={!currentLimits.canDiscount} min="1" max="100" maxLength={3} />
                 </div>
                 
-                {/* FECHA DE EXPIRACIÓN CON CALENDARIO */}
                 {formData.discount && currentLimits.canDiscount && (
                   <div className="form-group full-width" style={{ animation: 'slideUpFade 0.3s ease-out' }}>
                     <label>Fecha de finalización del descuento general</label>
@@ -324,7 +328,7 @@ export default function UploadBeat({ isOpen, onClose, session, userPlan, onSucce
                       name="discountExpiresAt" 
                       value={formData.discountExpiresAt} 
                       onChange={handleInputChange} 
-                      min={new Date().toISOString().split('T')[0]} // No permite fechas pasadas
+                      min={new Date().toISOString().split('T')[0]}
                       required 
                     />
                   </div>
@@ -423,7 +427,6 @@ export default function UploadBeat({ isOpen, onClose, session, userPlan, onSucce
           </>
         )}
 
-        {/* MODAL DE RECORTE */}
         {cropImage && (
           <div className="upload-modal-overlay" style={{ zIndex: 10000 }}>
             <div className="upload-modal-content" style={{ maxWidth: '500px' }}>
