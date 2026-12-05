@@ -1,46 +1,55 @@
-// Follow this setup guide to integrate the Deno language server with your editor:
-// https://deno.land/manual/getting_started/setup_your_environment
-// This enables autocomplete, go to definition, etc.
+import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
+import { S3Client, PutObjectCommand, DeleteObjectCommand, GetObjectCommand } from "npm:@aws-sdk/client-s3"
+import { getSignedUrl } from "npm:@aws-sdk/s3-request-presigner"
 
-// Setup type definitions for built-in Supabase Runtime APIs
-import "@supabase/functions-js/edge-runtime.d.ts";
-import { withSupabase } from "@supabase/server";
+const corsHeaders = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+}
 
-console.log("Hello from Functions!");
+serve(async (req) => {
+  // Manejar la petición preflight de CORS
+  if (req.method === 'OPTIONS') {
+    return new Response('ok', { headers: corsHeaders })
+  }
 
-// This endpoint uses 'publishable' | 'secret' access, apiKey is required.
-// Use publishable for Client-facing, key-validated endpoints
-// Use secret for Server-to-server, internal calls
-export default {
-  fetch: withSupabase({ auth: ["publishable", "secret"] }, async (req, ctx) => {
-    // Called by another service with a secret key
-    // ctx.supabaseAdmin bypasses RLS — use for privileged operations
-    /*
-    if (ctx.authMode === "secret") {
-      const { user_id } = await req.json();
-      const { data } = await ctx.supabaseAdmin.auth.admin.getUserById(user_id);
+  try {
+    // Recibir los datos desde tu React
+    const { action, bucket, key, contentType } = await req.json()
 
-      return Response.json({
-        email: data?.user?.email,
-      });
+    // Configurar el cliente de Filebase de forma segura
+    const s3 = new S3Client({
+      endpoint: 'https://s3.filebase.io',
+      region: 'us-east-1',
+      credentials: {
+        accessKeyId: Deno.env.get('FILEBASE_KEY') || '',
+        secretAccessKey: Deno.env.get('FILEBASE_SECRET') || '',
+      },
+    })
+
+    // ACCIÓN: SUBIR ARCHIVO
+    if (action === 'upload') {
+      const command = new PutObjectCommand({ Bucket: bucket, Key: key, ContentType: contentType })
+      const signedUrl = await getSignedUrl(s3, command, { expiresIn: 900 })
+      return new Response(JSON.stringify({ signedUrl }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
     }
-    */
 
-    const { name } = await req.json();
+    // ACCIÓN: DESCARGAR / REPRODUCIR ARCHIVO
+    if (action === 'download') {
+      const command = new GetObjectCommand({ Bucket: bucket, Key: key })
+      const signedUrl = await getSignedUrl(s3, command, { expiresIn: 900 })
+      return new Response(JSON.stringify({ signedUrl }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
+    }
 
-    return Response.json({
-      message: `Hello ${name}!`,
-    });
-  }),
-};
+    // ACCIÓN: BORRAR ARCHIVO
+    if (action === 'delete') {
+      const command = new DeleteObjectCommand({ Bucket: bucket, Key: key })
+      await s3.send(command)
+      return new Response(JSON.stringify({ success: true }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
+    }
 
-/* To invoke locally:
-
-  1. Run `supabase start` (see: https://supabase.com/docs/reference/cli/supabase-start)
-  2. Make an HTTP request:
-
-  curl -i --location --request POST 'http://127.0.0.1:54321/functions/v1/filebase-manager' \
-    --header 'apiKey: sb_publishable_ACJWlzQHlZjBrEguHvfOxg_3BJgxAaH' \
-    --data '{"name":"Functions"}'
-
-*/
+    return new Response(JSON.stringify({ error: 'Acción no válida' }), { status: 400, headers: corsHeaders })
+  } catch (error) {
+    return new Response(JSON.stringify({ error: error.message }), { status: 500, headers: corsHeaders })
+  }
+})
