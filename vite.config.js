@@ -6,7 +6,8 @@ export default defineConfig({
   optimizeDeps: {
     include: [
       '@supabase/supabase-js',
-      '@aws-sdk/client-s3'
+      '@aws-sdk/client-s3',
+      'jszip'
     ],
     exclude: ['@siafoundation/sia-storage']
   },

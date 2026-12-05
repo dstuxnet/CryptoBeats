@@ -42,7 +42,6 @@ const downloadFilebaseFile = async (fileKey) => {
   return blob;
 };
 
-// <-- AÑADIDO onGoToUser A LAS PROPS -->
 function BeatDetail({ beat: beatProp, onBack, onPlay, isPlaying, currentBeatId, onToggleFavorite, favorites, session, addToCart, onGoToUser }) {
   const { id } = useParams(); 
   const [beat, setBeat] = useState(beatProp || null);
@@ -65,7 +64,7 @@ function BeatDetail({ beat: beatProp, onBack, onPlay, isPlaying, currentBeatId, 
   const [showNegotiateModal, setShowNegotiateModal] = useState(false);
   const [negotiatePrice, setNegotiatePrice] = useState('');
   
-  // --- NUEVOS ESTADOS PARA COMPARTIR Y AVATAR ---
+  // --- ESTADOS PARA COMPARTIR Y AVATAR ---
   const [showShareModal, setShowShareModal] = useState(false);
   const [copied, setCopied] = useState(false);
   const [userAvatar, setUserAvatar] = useState(null);
@@ -91,16 +90,31 @@ function BeatDetail({ beat: beatProp, onBack, onPlay, isPlaying, currentBeatId, 
   // Calculamos si es favorito basándonos en el array
   const isFavorite = favorites?.some(f => f.id === beat?.id) || false;
 
-  // 1. EFECTO PARA CARGAR EL BEAT SI SE RECARGA LA PÁGINA
+  // 1. EFECTO PARA CARGAR EL BEAT SI SE RECARGA LA PÁGINA (CORREGIDO)
   useEffect(() => {
     const fetchBeatById = async () => {
-      if (!beatProp && id) {
-        setLoadingBeat(true);
+      // Si ya tenemos el beat por props, quitamos el cargador y salimos
+      if (beatProp) {
+        setLoadingBeat(false);
+        return;
+      }
+
+      // Si no hay ID en la URL (ej. se entró a /beat-detail sin ID), quitamos el cargador
+      if (!id) {
+        setLoadingBeat(false);
+        return;
+      }
+
+      setLoadingBeat(true);
+      
+      try {
         const { data, error } = await supabase
           .from('beats')
           .select('*')
           .eq('id', id)
           .single();
+
+        if (error) throw error;
 
         if (data) {
           const { data: profileData } = await supabase
@@ -118,9 +132,15 @@ function BeatDetail({ beat: beatProp, onBack, onPlay, isPlaying, currentBeatId, 
         } else {
           setBeat(null);
         }
+      } catch (err) {
+        console.error("Error cargando el beat:", err);
+        setBeat(null); // Si hay error, seteamos null para que muestre "Beat no encontrado"
+      } finally {
+        // EL FINALLY ASEGURA QUE SIEMPRE SE QUITE EL CARGADOR
         setLoadingBeat(false);
       }
     };
+    
     fetchBeatById();
   }, [id, beatProp]);
 

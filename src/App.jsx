@@ -143,6 +143,16 @@ function App() {
     return () => clearInterval(interval);
   }, []);
 
+  // --- AQUI ESTABA EL PROBLEMA DEL BUCLE INFINITO ---
+  // Se movió handleClosePlayer arriba para evitar errores.
+  // Se cambió [navigate] por [] para que el efecto solo se ejecute UNA VEZ.
+  const handleClosePlayer = () => {
+    setIsPlaying(false);
+    setCurrentBeat(null);
+    setProgress(0);
+    if (audioRef.current) { audioRef.current.pause(); audioRef.current.src = ''; }
+  };
+
   useEffect(() => {
     fetchApprovedBeats();
     supabase.auth.getSession().then(({ data: { session } }) => {
@@ -169,7 +179,7 @@ function App() {
       }
     });
     return () => subscription.unsubscribe();
-  }, [navigate]);
+  }, []); // <-- ELIMINADO [navigate] PARA EVITAR BUCLE
 
   useEffect(() => { if (scrollContainerRef.current) handleScroll(); }, [promotedBeats]);
   useEffect(() => {
@@ -221,13 +231,6 @@ function App() {
     }
   };
 
-  const handleClosePlayer = () => {
-    setIsPlaying(false);
-    setCurrentBeat(null);
-    setProgress(0);
-    if (audioRef.current) { audioRef.current.pause(); audioRef.current.src = ''; }
-  };
-
   const handleToggleFavorite = async (id) => {
     if (!session) { openAuth(false); return; }
     const isCurrentlyFavorite = favorites.some(f => f.id === id);
@@ -247,7 +250,6 @@ function App() {
 
   const toggleFavorite = (id, e) => { if (e) e.stopPropagation(); handleToggleFavorite(id); };
   
-  // --- NAVEGACIÓN CON RUTAS ---
   const goToBeatDetail = (beat) => {
     setSelectedBeat(beat);
     navigate(`/beat/${beat.id}`); 
@@ -343,7 +345,6 @@ function App() {
         userPlan={userPlan}  
         externalSearchQuery={searchQuery} 
         
-        // ACTUALIZADO: Navegación dinámica a perfiles
         onGoToUser={(userId) => navigate(`/user/${userId}`)}
 
         onGoToBeat={goToBeatDetail}
@@ -414,7 +415,6 @@ function App() {
                               </div>
                               <div className="beat-info">
                                 <div className="beat-title" onClick={() => goToBeatDetail(beat)} style={{ cursor: 'pointer' }} title="Ver detalles del beat">{beat.title}</div>
-                                {/* HACEMOS CLICKABLE EL PRODUCTOR EN LA PÁGINA DE INICIO */}
                                 <div 
                                   className="beat-producer" 
                                   onClick={() => navigate(`/user/${beat.producer_id}`)}
@@ -449,7 +449,6 @@ function App() {
         
         <Route path="/search" element={<SearchResults query={searchQuery} searchType={searchType} onBack={() => navigate('/')} onPlay={playBeat} isPlaying={isPlaying} currentBeatId={currentBeat?.id} onGoToDetail={goToBeatDetail} onGoToUser={(userId) => navigate(`/user/${userId}`)} />} />
         
-        {/* RUTA DINÁMICA PARA EL BEAT DETAIL (AÑADIDO onGoToUser) */}
         <Route path="/beat/:id" element={
           <BeatDetail 
             beat={selectedBeat} 
@@ -471,7 +470,6 @@ function App() {
         <Route path="/cb" element={<CB session={session} onBack={() => navigate('/')} />} />
         <Route path="/plan" element={<Plan onBack={() => navigate('/')} onGoToPricing={() => navigate('/pricing')} />} />
         
-        {/* RUTA DINÁMICA PARA EL PERFIL DE USUARIO */}
         <Route path="/user/:id" element={
           <UserProfile 
             onBack={() => navigate('/')} 

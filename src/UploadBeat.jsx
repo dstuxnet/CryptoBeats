@@ -1,779 +1,455 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { useParams, useNavigate } from 'react-router-dom'; // <-- AÑADIDO useNavigate
+import React, { useState, useEffect } from 'react';
 import { supabase } from './supabaseClient';
-// --- IMPORTS PARA FILEBASE ---
-import { GetObjectCommand } from '@aws-sdk/client-s3';
-import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { filebase } from './filebaseClient';
-import './BeatDetail.css';
+import { PutObjectCommand } from '@aws-sdk/client-s3';
+import Cropper from 'react-easy-crop';
+import { jsPDF } from 'jspdf'; 
+import './UploadBeat.css'; 
 
-// Multiplicador de USDT a CB (1 USDT = 7 CB)
 const CB_MULTIPLIER = 7;
 
-// --- FUNCIÓN PARA DESCARGAR DESDE FILEBASE ---
-const downloadFilebaseFile = async (fileKey) => {
-  if (!fileKey) {
-    throw new Error('Este beat no tiene un archivo asociado.');
-  }
-
-  console.log("Intentando descargar desde Filebase la Key:", fileKey);
-
-  let cleanKey = fileKey;
-  if (fileKey.includes('http')) {
-    if (fileKey.includes('ipfs') || fileKey.includes('w3s.link')) {
-      throw new Error('Este archivo está guardado en el formato antiguo de Web3.Storage. Contacta a soporte.');
-    }
-    cleanKey = fileKey.split('.io/')[1] || fileKey.split('.com/')[1] || fileKey;
-  }
-  
-  const command = new GetObjectCommand({ 
-    Bucket: 'mixut-previews',
-    Key: cleanKey 
+const getCroppedImg = async (imageSrc, pixelCrop) => {
+  const image = new Image();
+  image.src = imageSrc;
+  await new Promise((resolve) => { image.onload = resolve; });
+  const canvas = document.createElement('canvas');
+  canvas.width = pixelCrop.width;
+  canvas.height = pixelCrop.height;
+  const ctx = canvas.getContext('2d');
+  ctx.drawImage(image, pixelCrop.x, pixelCrop.y, pixelCrop.width, pixelCrop.height, 0, 0, pixelCrop.width, pixelCrop.height);
+  return new Promise((resolve) => {
+    canvas.toBlob((blob) => { blob.name = 'cover.jpg'; resolve(blob); }, 'image/jpeg', 0.9);
   });
-  
-  const signedUrl = await getSignedUrl(filebase, command, { expiresIn: 3600 });
-  
-  const response = await fetch(signedUrl);
-  if (!response.ok) {
-    throw new Error('No se pudo descargar el archivo. Inténtalo de nuevo.');
-  }
-  
-  const blob = await response.blob();
-  return blob;
 };
 
-function BeatDetail({ beat: beatProp, onBack, onPlay, isPlaying, currentBeatId, onToggleFavorite, favorites, session, addToCart }) {
-  const { id } = useParams(); 
-  const navigate = useNavigate(); // <-- Hook de navegación
-  const [beat, setBeat] = useState(beatProp || null);
-  const [loadingBeat, setLoadingBeat] = useState(!beatProp);
+export default function UploadBeat({ isOpen, onClose, session, userPlan, onSuccess, showAlert, showConfirm }) {
+  const [uploadStep, setUploadStep] = useState(1);
+  const [uploading, setUploading] = useState(false);
+  const [fileError, setFileError] = useState('');
 
-  // --- ESTADOS ---
-  const [comments, setComments] = useState([]);
-  const [newComment, setNewComment] = useState('');
-  const [localPlays, setLocalPlays] = useState(beat?.plays || 0);
-  const [buying, setBuying] = useState(false);
-  const [showAddedMessage, setShowAddedMessage] = useState(false);
+  const [formData, setFormData] = useState({
+    title: '', description: '', bpm: '', key: '', tags: '', price: '', 
+    coupon: '', couponDiscount: '', discount: '', discountExpiresAt: '', 
+    cover: null, previewFile: null, zipFile: null
+  });
   
-  // Estados de compra y exclusividad
-  const [hasPurchased, setHasPurchased] = useState(false);
-  const [salesCount, setSalesCount] = useState(0);
-  
-  // Modales
-  const [showReportModal, setShowReportModal] = useState(false);
-  const [reportReason, setReportReason] = useState('Otro');
-  const [showNegotiateModal, setShowNegotiateModal] = useState(false);
-  const [negotiatePrice, setNegotiatePrice] = useState('');
-  
-  // --- ESTADOS PARA COMPARTIR Y AVATAR ---
-  const [showShareModal, setShowShareModal] = useState(false);
-  const [copied, setCopied] = useState(false);
-  const [userAvatar, setUserAvatar] = useState(null);
+  const [uploadCoverPreview, setUploadCoverPreview] = useState(null);
+  const [cropImage, setCropImage] = useState(null);
+  const [crop, setCrop] = useState({ x: 0, y: 0 });
+  const [zoom, setZoom] = useState(1);
+  const [croppedAreaPixels, setCroppedAreaPixels] = useState(null);
 
-  // Cupones
-  const [couponCode, setCouponCode] = useState('');
-  const [appliedCoupon, setAppliedCoupon] = useState(false);
-  const [couponMessage, setCouponMessage] = useState({ type: '', text: '' });
+  const [licenseData, setLicenseData] = useState({
+    exclusivity: 'no-exclusiva',
+    formats: { mp3: true, wav: false, stems: false },
+    limits: { streams: '', downloads: '' },
+    platforms: { youtube: true, social: true, digitalDist: false },
+    monetization: { youtubeMonetize: false, proRegister: false },
+    requireCredits: true
+  });
 
-  // --- MODAL PERSONALIZADO ---
-  const [modal, setModal] = useState({ isOpen: false, type: 'alert', title: '', message: '', onConfirm: null });
+  const planLimits = {
+    basico: { maxSize: 100, canCoupon: false, canDiscount: false },
+    inicial: { maxSize: 200, canCoupon: true, canDiscount: true },
+    premium: { maxSize: 300, canCoupon: true, canDiscount: true },
+    ultimate: { maxSize: 600, canCoupon: true, canDiscount: true }
+  };
+  const currentLimits = planLimits[userPlan] || planLimits['basico'];
 
-  const showAlert = (title, message) => setModal({ isOpen: true, type: 'alert', title, message, onConfirm: null });
-  const showConfirm = (title, message, onConfirm) => setModal({ isOpen: true, type: 'confirm', title, message, onConfirm });
-  const closeModal = () => setModal({ ...modal, isOpen: false });
-
-  const hasIncremented = useRef(false);
-
-  // Lógica para saber si es exclusivo basado en el JSON de la licencia
-  const license = beat?.license_data || {};
-  const isExclusive = license.exclusivity === 'exclusiva';
-
-  // Calculamos si es favorito basándonos en el array
-  const isFavorite = favorites?.some(f => f.id === beat?.id) || false;
-
-  // 1. EFECTO PARA CARGAR EL BEAT SI SE RECARGA LA PÁGINA
   useEffect(() => {
-    const fetchBeatById = async () => {
-      if (!beatProp && id) {
-        setLoadingBeat(true);
-        const { data, error } = await supabase
-          .from('beats')
-          .select('*')
-          .eq('id', id)
-          .single();
-
-        if (data) {
-          const { data: profileData } = await supabase
-            .from('profiles')
-            .select('username')
-            .eq('id', data.producer_id)
-            .single();
-            
-          const beatData = {
-            ...data,
-            producer_name: profileData?.username || 'Productor Desconocido'
-          };
-          setBeat(beatData);
-          setLocalPlays(beatData.plays || 0);
-        } else {
-          setBeat(null);
-        }
-        setLoadingBeat(false);
-      }
-    };
-    fetchBeatById();
-  }, [id, beatProp]);
-
-  // 2. EFECTO PARA TRAER LA FOTO DE PERFIL DEL USUARIO LOGUEADO
-  useEffect(() => {
-    const fetchUserAvatar = async () => {
-      if (session?.user?.id) {
-        const { data } = await supabase
-          .from('profiles')
-          .select('avatar_url')
-          .eq('id', session.user.id)
-          .single();
-        if (data && data.avatar_url) {
-          setUserAvatar(data.avatar_url);
-        }
-      }
-    };
-    fetchUserAvatar();
-  }, [session]);
-
-  // 3. EFECTO PRINCIPAL (Reproducciones, ventas, comentarios)
-  useEffect(() => {
-    if (!beat) return;
-
-    hasIncremented.current = false;
-    setLocalPlays(beat.plays || 0);
-    setAppliedCoupon(false);
-    setCouponMessage({ type: '', text: '' });
-    setCouponCode('');
-    setShowAddedMessage(false);
-    setHasPurchased(false);
-    setSalesCount(0);
-
-    const incrementPlays = async () => {
-      if (hasIncremented.current) return;
-      const { error } = await supabase.rpc('increment_play_count', { beat_id_param: beat.id });
-      if (error) {
-        console.error("Error al sumar reproducción en Supabase:", error.message);
-      } else {
-        setLocalPlays(prev => prev + 1);
-        hasIncremented.current = true;
-      }
-    };
-    incrementPlays();
-
-    const checkPurchaseAndSales = async () => {
-      const { count, error: countError } = await supabase
-        .from('transactions')
-        .select('*', { count: 'exact', head: true })
-        .eq('beat_id', beat.id)
-        .eq('status', 'completed');
-
-      if (!countError) setSalesCount(count || 0);
-
-      if (session?.user?.id) {
-        const { data, error } = await supabase
-          .from('transactions')
-          .select('id')
-          .eq('beat_id', beat.id)
-          .eq('buyer_id', session.user.id)
-          .eq('status', 'completed')
-          .maybeSingle();
-
-        if (!error && data) setHasPurchased(true);
-      }
-    };
-    checkPurchaseAndSales();
-
-    const fetchComments = async () => {
-      const { data, error } = await supabase
-        .from('comments')
-        .select('*, profiles(username, avatar_url)')
-        .eq('beat_id', beat.id)
-        .order('created_at', { ascending: false });
-      
-      if (!error && data) setComments(data);
-    };
-    fetchComments();
-  }, [beat, session]);
-
-  if (loadingBeat) return <div style={{ color: 'white', textAlign: 'center', padding: '100px' }}>Cargando beat...</div>;
-  if (!beat) return <div style={{ color: 'white', textAlign: 'center', padding: '100px' }}>Beat no encontrado o no disponible.</div>;
-
-  // --- LÓGICA DE PRECIOS Y DESCUENTOS ---
-  const baseDiscount = beat.discount || 0;
-  const couponDiscount = appliedCoupon ? (beat.coupon_discount || 0) : 0;
-  const totalDiscount = baseDiscount + couponDiscount;
-  
-  const finalPriceUSDT = totalDiscount > 0 
-    ? (beat.price - (beat.price * (totalDiscount / 100))).toFixed(2) 
-    : beat.price.toFixed(2);
-
-  const finalPriceCB = Math.round(Number(finalPriceUSDT) * CB_MULTIPLIER);
-
-  const isThisPlaying = currentBeatId === beat.id && isPlaying;
-  const publishedDate = beat.created_at 
-    ? new Date(beat.created_at).toLocaleDateString('es-ES', { month: 'short', day: 'numeric', year: 'numeric' })
-    : 'Desconocido';
-  const tagsArray = beat.tags ? beat.tags.split(',').map(tag => tag.trim()) : [];
-
-  // --- LÓGICA DE CUPONES ---
-  const handleApplyCoupon = () => {
-    const code = couponCode.trim().toUpperCase();
-    if (!code || code.length !== 5) {
-      setCouponMessage({ type: 'error', text: 'El cupón debe tener exactamente 5 letras.' });
-      return;
+    if (isOpen) {
+      setUploadStep(1);
+      setFormData({ title: '', description: '', bpm: '', key: '', tags: '', price: '', coupon: '', couponDiscount: '', discount: '', discountExpiresAt: '', cover: null, previewFile: null, zipFile: null });
+      setUploadCoverPreview(null);
+      setFileError('');
     }
+  }, [isOpen]);
+
+  // --- LÓGICA ACTUALIZADA PARA BLOQUEAR NEGATIVOS ---
+  const handleInputChange = (e) => {
+    let { name, value, type, checked } = e.target;
     
-    if (beat.coupon && code === beat.coupon.trim().toUpperCase()) {
-      setAppliedCoupon(true);
-      setCouponMessage({ type: 'success', text: `¡Cupón aplicado! -${beat.coupon_discount}% extra.` });
-    } else {
-      setAppliedCoupon(false);
-      setCouponMessage({ type: 'error', text: 'Cupón inválido o no existe para este beat.' });
-    }
-  };
-
-  // --- LÓGICA PARA COPIAR EL ENLACE ---
-  const handleCopyLink = () => {
-    navigator.clipboard.writeText(window.location.href);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
-  };
-
-  // --- LÓGICA DE AÑADIR AL CARRITO ---
-  const handleAddToCart = () => {
-    if (!session) return showAlert('Error', 'Debes iniciar sesión para añadir al carrito.');
-    if (beat.producer_id === session.user.id) return showAlert('Error', 'No puedes comprar tu propio beat.');
-    if (hasPurchased) return showAlert('Aviso', 'Ya has comprado este beat, puedes encontrarlo en tu panel.');
-    if (isExclusive && salesCount > 0) return showAlert('Aviso', 'Este beat exclusivo ya ha sido vendido.');
+    // Bloquear cupones a máximo 5 letras
+    if (name === 'coupon') value = value.slice(0, 5).toUpperCase();
     
-    if (addToCart) {
-      addToCart(beat);
-      setShowAddedMessage(true);
-      setTimeout(() => setShowAddedMessage(false), 3000);
+    // Evitar números negativos en los campos numéricos
+    if (['price', 'bpm', 'couponDiscount', 'discount'].includes(name)) {
+      if (value.includes('-')) {
+        value = value.replace(/-/g, ''); // Quita el signo menos si se escribe
+      }
+      // Validar que los porcentajes no superen el 100%
+      if (['couponDiscount', 'discount'].includes(name) && Number(value) > 100) {
+        value = 100;
+      }
+    }
+
+    setFormData(prev => ({ ...prev, [name]: type === 'checkbox' ? checked : value }));
+  };
+
+  const onFileChangeCover = (e) => {
+    const file = e.target.files[0];
+    if (file) {
+      const reader = new FileReader();
+      reader.onload = () => setCropImage(reader.result);
+      reader.readAsDataURL(file);
     }
   };
 
-  // --- LÓGICA DE COMPRA CON CB Y DESCARGA DE FILEBASE ---
-  const handleBuyNow = () => {
-    if (!session) return showAlert('Error', 'Debes iniciar sesión para comprar este beat.');
-    if (beat.producer_id === session.user.id) return showAlert('Error', 'No puedes comprar tu propio beat.');
-    if (hasPurchased) return showAlert('Aviso', 'Ya has comprado este beat, puedes encontrarlo en tu panel.');
-    if (isExclusive && salesCount > 0) return showAlert('Aviso', 'Este beat exclusivo ya ha sido vendido.');
-
-    showConfirm('Confirmar Compra', `¿Comprar "${beat.title}" por ${finalPriceCB} CB? El dinero se retendrá hasta que termine la descarga.`, async () => {
-      setBuying(true);
-      let txId = null;
-      
-      const cancelOnUnload = () => {
-        if (txId) supabase.rpc('cancel_purchase', { tx_id: txId });
-      };
-      window.addEventListener('beforeunload', cancelOnUnload);
-
-      try {
-        const { data, error: initError } = await supabase.rpc('initiate_purchase', {
-          buyer: session.user.id, seller: beat.producer_id, beat: beat.id, amount: finalPriceCB
-        });
-
-        if (initError) throw new Error(initError.message);
-        txId = data;
-
-        const blob = await downloadFilebaseFile(beat.master_sia_id);
-
-        const { error: completeError } = await supabase.rpc('complete_purchase', { tx_id: txId });
-        if (completeError) throw new Error(completeError.message);
-
-        setHasPurchased(true);
-        if (!isExclusive) setSalesCount(prev => prev + 1);
-
-        try {
-          await supabase.from('notifications').insert([{
-            user_id: beat.producer_id,
-            type: 'purchase',
-            content: `¡Has vendido el beat "${beat.title}"!`,
-            link_id: beat.id,
-            is_read: false
-          }]);
-        } catch (notifErr) {
-          console.error("Error inesperado en notificación:", notifErr);
-        }
-
-        const url = window.URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `${beat.title.replace(/[^a-z0-9]/gi, '_')}.zip`;
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-        window.URL.revokeObjectURL(url);
-
-        showAlert('¡Compra Exitosa!', '¡Gracias por tu compra! Ya puedes descargar este beat y su licencia en cualquier momento desde tu panel de usuario.');
-        
-        window.removeEventListener('beforeunload', cancelOnUnload);
-
-      } catch (error) {
-        console.error(error);
-        if (txId) await supabase.rpc('cancel_purchase', { tx_id: txId });
-        showAlert('Error en la compra', 'Hubo un problema con la descarga. Tu saldo ha sido reembolsado automáticamente.');
-        window.removeEventListener('beforeunload', cancelOnUnload);
-      } finally {
-        setBuying(false);
-      }
-    });
+  const handleCropSave = async () => {
+    try {
+      const croppedBlob = await getCroppedImg(cropImage, croppedAreaPixels);
+      const url = URL.createObjectURL(croppedBlob);
+      setFormData(prev => ({ ...prev, cover: croppedBlob }));
+      setUploadCoverPreview(url);
+      setCropImage(null);
+    } catch (e) {
+      showAlert('Error al recortar la imagen', 'Error');
+    }
   };
 
-  const handleCommentSubmit = async (e) => {
+  const handleFileChange = (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    if (e.target.name === 'zipFile') {
+      const fileSizeMB = file.size / (1024 * 1024);
+      if (fileSizeMB > currentLimits.maxSize) {
+        setFileError(`El ZIP pesa ${fileSizeMB.toFixed(1)}MB. Tu plan permite máximo ${currentLimits.maxSize}MB.`);
+        setFormData(prev => ({ ...prev, zipFile: null }));
+        return;
+      }
+    }
+    setFileError('');
+    setFormData(prev => ({ ...prev, [e.target.name]: file }));
+  };
+
+  const handleNextStep = (e) => {
     e.preventDefault();
-    if (!session) return showAlert('Error', 'Debes iniciar sesión para comentar.');
-    if (!newComment.trim()) return;
-
-    const { data, error } = await supabase
-      .from('comments')
-      .insert([{ beat_id: beat.id, user_id: session.user.id, content: newComment }])
-      .select('*, profiles(username, avatar_url)');
-
-    if (error) {
-      showAlert('Error', 'Error al comentar: ' + error.message);
-    } else {
-      setComments([data[0], ...comments]);
-      setNewComment('');
-    }
-  };
-
-  const handleReportSubmit = async () => {
-    if (!session) return showAlert('Error', 'Debes iniciar sesión para reportar.');
+    if (!formData.cover) return showAlert('Debes subir y recortar una portada.', 'Faltan datos');
+    if (!formData.previewFile) return showAlert('Debes subir un MP3 (Preview).', 'Faltan datos');
+    if (!formData.zipFile) return showAlert('Debes subir el ZIP (Máster).', 'Faltan datos');
     
-    const { error } = await supabase
-      .from('reports')
-      .insert([{ beat_id: beat.id, reporter_id: session.user.id, reason: reportReason }]);
+    // Validación extra de seguridad al avanzar
+    if (Number(formData.price) <= 0) return showAlert('El precio debe ser mayor a 0.', 'Error');
+    if (Number(formData.bpm) <= 0) return showAlert('El BPM debe ser mayor a 0.', 'Error');
 
-    if (error) {
-      showAlert('Error', 'Error al reportar: ' + error.message);
-    } else {
-      showAlert('Éxito', 'Reporte enviado al equipo de moderación. Gracias.');
-      setShowReportModal(false);
+    setUploadStep(2);
+  };
+
+  const handleFinalSubmit = (e) => {
+    e.preventDefault();
+    showConfirm('La subida puede tardar unos momentos. NO cierres esta ventana.', executeUpload, 'Iniciar Subida');
+  };
+
+  const executeUpload = async () => {
+    setUploading(true);
+    try {
+      const fileSizeMB = formData.zipFile.size / (1024 * 1024);
+      const { data: valData, error: valError } = await supabase.functions.invoke('secure-upload', { body: { fileSizeMB } });
+      if (valError) throw new Error("Error en validación: " + valError.message);
+      if (valData.error) throw new Error(valData.error);
+
+      // 1. Subir Portada
+      const coverFileName = `${session.user.id}-${Date.now()}.jpg`;
+      const { error: coverError } = await supabase.storage.from('covers').upload(coverFileName, formData.cover);
+      if (coverError) throw new Error("Error subiendo portada: " + coverError.message);
+      const { data: publicUrlData } = supabase.storage.from('covers').getPublicUrl(coverFileName);
+
+      // 2. Subir Preview
+      const previewKey = `previews/${Date.now()}-${formData.previewFile.name}`;
+      const previewBuffer = await formData.previewFile.arrayBuffer();
+      await filebase.send(new PutObjectCommand({ Bucket: 'mixut-previews', Key: previewKey, Body: previewBuffer, ContentType: 'audio/mpeg' }));
+      
+      // 3. Subir ZIP
+      const masterKey = `masters/${Date.now()}-${formData.zipFile.name}`;
+      const zipBuffer = await formData.zipFile.arrayBuffer();
+      await filebase.send(new PutObjectCommand({ Bucket: 'mixut-previews', Key: masterKey, Body: zipBuffer, ContentType: 'application/zip' }));
+
+      // 4. GENERAR PDF DE LICENCIA
+      const doc = new jsPDF();
+      doc.setFontSize(22);
+      doc.setTextColor(168, 85, 247); 
+      doc.text("CRYPTOBEATS - CONTRATO DE LICENCIA", 15, 25);
+      
+      doc.setFontSize(12);
+      doc.setTextColor(0, 0, 0);
+      doc.text(`Título del Beat: ${formData.title}`, 15, 40);
+      doc.text(`Productor: ${session.user.user_metadata?.username || 'Productor'}`, 15, 50);
+      doc.text(`Fecha de emisión: ${new Date().toLocaleDateString()}`, 15, 60);
+      
+      doc.setFontSize(14);
+      doc.text("Términos de la Licencia:", 15, 80);
+      doc.setFontSize(11);
+      doc.text(`- Modalidad: Licencia ${licenseData.exclusivity.toUpperCase()}`, 20, 90);
+      doc.text(`- Formatos incluidos: ${Object.keys(licenseData.formats).filter(k => licenseData.formats[k]).join(', ').toUpperCase()}`, 20, 100);
+      doc.text(`- Límite de Streams: ${licenseData.limits.streams || 'Ilimitados'}`, 20, 110);
+      doc.text(`- Límite de Descargas: ${licenseData.limits.downloads || 'Ilimitadas'}`, 20, 120);
+      
+      doc.text("Plataformas permitidas:", 15, 140);
+      doc.text(`- ${Object.keys(licenseData.platforms).filter(k => licenseData.platforms[k]).join(', ')}`, 20, 150);
+      
+      doc.text("Derechos Comerciales:", 15, 170);
+      doc.text(`- Monetización en YouTube: ${licenseData.monetization.youtubeMonetize ? 'SÍ' : 'NO'}`, 20, 180);
+      doc.text(`- Registro en PROs: ${licenseData.monetization.proRegister ? 'SÍ' : 'NO'}`, 20, 190);
+      doc.text(`- Obligatorio dar créditos al productor: ${licenseData.requireCredits ? 'SÍ' : 'NO'}`, 20, 200);
+
+      doc.setFontSize(10);
+      doc.setTextColor(100, 100, 100);
+      doc.text("Este documento sirve como comprobante legal de la licencia adquirida en CryptoBeats.", 15, 250);
+
+      const pdfBlob = doc.output('blob');
+      const pdfFileName = `${session.user.id}-${Date.now()}-license.pdf`;
+
+      // 5. Subir PDF a Supabase
+      const { error: pdfError } = await supabase.storage.from('licenses').upload(pdfFileName, pdfBlob, { contentType: 'application/pdf' });
+      if (pdfError) throw new Error("Error subiendo PDF: " + pdfError.message);
+      const { data: pdfUrlData } = supabase.storage.from('licenses').getPublicUrl(pdfFileName);
+
+      // 6. Guardar en BD
+      const { error: dbError } = await supabase.from('beats').insert({
+        producer_id: session.user.id, title: formData.title, description: formData.description,
+        bpm: parseInt(formData.bpm), key: formData.key, tags: formData.tags,
+        price: parseFloat(formData.price), 
+        preview_url: `https://mixut-previews.s3.filebase.io/${previewKey}`, 
+        cover_url: publicUrlData.publicUrl, 
+        master_sia_id: masterKey,
+        status: 'pending', 
+        coupon: formData.coupon || null, 
+        coupon_discount: formData.couponDiscount ? parseInt(formData.couponDiscount) : 0,
+        discount: formData.discount ? parseInt(formData.discount) : null,
+        discount_expires_at: formData.discountExpiresAt ? new Date(formData.discountExpiresAt).toISOString() : null,
+        license_data: licenseData,
+        license_pdf_url: pdfUrlData.publicUrl 
+      });
+
+      if (dbError) throw new Error("Error en Base de Datos: " + dbError.message);
+
+      onClose(); 
+      onSuccess(); 
+      showAlert('¡Beat subido con éxito! El PDF de licencia ha sido generado.', 'Éxito');
+      
+    } catch (error) {
+      console.error("Fallo en la subida:", error);
+      showAlert('Hubo un problema: ' + error.message, 'Error Crítico');
+    } finally {
+      setUploading(false);
     }
   };
 
-  const handleNegotiateSubmit = () => {
-    showAlert('Oferta Enviada', `Oferta de $${negotiatePrice} enviada al productor.`);
-    setShowNegotiateModal(false);
-  };
+  if (!isOpen) return null;
 
   return (
-    <div className="beat-detail-page">
-      
-      <style>{`
-        @keyframes fadeInUpMsg {
-          from { opacity: 0; transform: translate(-50%, 10px); }
-          to { opacity: 1; transform: translate(-50%, 0); }
-        }
-      `}</style>
-
-      {/* MODAL PERSONALIZADO */}
-      {modal.isOpen && (
-        <div className="bd-modal-overlay" style={{ zIndex: 9999 }}>
-          <div className="bd-modal-content" style={{ maxWidth: '400px', textAlign: 'center' }}>
-            <div className="bd-modal-header" style={{ justifyContent: 'center' }}>
-              <h3>{modal.title}</h3>
-            </div>
-            <div className="bd-modal-body" style={{ padding: '20px' }}>
-              <p style={{ color: '#a1a1aa', fontSize: '15px', lineHeight: '1.5' }}>{modal.message}</p>
-            </div>
-            <div className="bd-modal-footer" style={{ display: 'flex', gap: '10px', justifyContent: 'center', padding: '20px' }}>
-              {modal.type === 'confirm' ? (
-                <>
-                  <button onClick={closeModal} style={{ padding: '10px 20px', borderRadius: '8px', border: 'none', background: '#333', color: 'white', cursor: 'pointer', fontWeight: 'bold', flex: 1 }}>Cancelar</button>
-                  <button onClick={() => { modal.onConfirm(); closeModal(); }} style={{ padding: '10px 20px', borderRadius: '8px', border: 'none', background: '#2563eb', color: 'white', cursor: 'pointer', fontWeight: 'bold', flex: 1 }}>Aceptar</button>
-                </>
-              ) : (
-                <button onClick={closeModal} style={{ padding: '10px 20px', borderRadius: '8px', border: 'none', background: '#2563eb', color: 'white', cursor: 'pointer', fontWeight: 'bold', width: '100%' }}>Entendido</button>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Botón Volver */}
-      <div className="beat-detail-nav">
-        <button className="bd-back-btn" onClick={onBack}>
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="19" y1="12" x2="5" y2="12"></line><polyline points="12 19 5 12 12 5"></polyline></svg>
-          Volver
-        </button>
-      </div>
-
-      <div className="beat-detail-layout">
+    <div className="upload-modal-overlay">
+      <div className="upload-modal-content">
         
-        {/* --- COLUMNA IZQUIERDA --- */}
-        <aside className="bd-sidebar">
-          <div className="bd-cover-wrapper">
-            <img src={beat.cover_url || 'https://via.placeholder.com/400'} alt={beat.title} className="bd-cover" />
-            <button className="bd-play-overlay" onClick={() => onPlay(beat)}>
-              {isThisPlaying ? (
-                <svg width="40" height="40" viewBox="0 0 24 24" fill="white"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>
-              ) : (
-                <svg width="40" height="40" viewBox="0 0 24 24" fill="white"><path d="M8 5v14l11-7z"/></svg>
-              )}
-            </button>
-          </div>
-
-          <div className="bd-main-info">
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '10px' }}>
-              <h1 className="bd-title" style={{ margin: 0, lineHeight: '1.2' }}>{beat.title}</h1>
-              
-              {/* BOTONES DE ACCIÓN (Favorito y Compartir) */}
-              <div style={{ display: 'flex', gap: '10px' }}>
-                <button 
-                  className={`bd-action-btn ${isFavorite ? 'active' : ''}`} 
-                  onClick={() => onToggleFavorite(beat.id)} 
-                  title="Favorito"
-                  style={{ background: 'transparent', border: 'none', cursor: 'pointer', padding: '5px' }}
-                >
-                  <svg width="26" height="26" viewBox="0 0 24 24" fill={isFavorite ? "currentColor" : "none"} stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"></path></svg>
-                </button>
+        {uploadStep === 1 ? (
+          <>
+            <h2 className="upload-title">Paso 1: Detalles del Beat</h2>
+            <form onSubmit={handleNextStep} style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+              <div className="form-grid">
                 
-                <button 
-                  onClick={() => setShowShareModal(true)} 
-                  title="Compartir"
-                  style={{ background: 'transparent', border: 'none', cursor: 'pointer', padding: '5px', color: '#a1a1aa', transition: 'color 0.2s' }}
-                  onMouseEnter={(e) => e.currentTarget.style.color = '#fff'}
-                  onMouseLeave={(e) => e.currentTarget.style.color = '#a1a1aa'}
-                >
-                  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="18" cy="5" r="3"></circle><circle cx="6" cy="12" r="3"></circle><circle cx="18" cy="19" r="3"></circle><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"></line><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"></line></svg>
-                </button>
-              </div>
-            </div>
-            
-            {/* NOMBRE DEL PRODUCTOR CLIQUEABLE */}
-            <div className="bd-producer-row" style={{ marginTop: '5px' }}>
-              <span 
-                className="bd-producer" 
-                onClick={() => navigate(`/user/${beat.producer_id}`)}
-                style={{ cursor: 'pointer' }}
-                title="Ver perfil del productor"
-              >
-                {beat.producer_name}
-              </span>
-            </div>
-          </div>
-
-          <div className="bd-info-box" style={{ marginTop: '15px' }}>
-            <h4>Información</h4>
-            <div className="bd-info-grid">
-              <span className="info-label">Publicado</span>
-              <span className="info-value">{publishedDate}</span>
-              
-              <span className="info-label">BPM</span>
-              <span className="info-value">{beat.bpm || '--'}</span>
-              
-              <span className="info-label">Tonalidad</span>
-              <span className="info-value">{beat.key || '--'}</span>
-              
-              <span className="info-label">Reproducciones</span>
-              <span className="info-value">{localPlays.toLocaleString()}</span> 
-
-              {!isExclusive && (
-                <>
-                  <span className="info-label">Ventas</span>
-                  <span className="info-value">{salesCount}</span>
-                </>
-              )}
-            </div>
-          </div>
-
-          {tagsArray.length > 0 && (
-            <div className="bd-tags-section">
-              <h4>Etiquetas</h4>
-              <div className="bd-tags-list">
-                {tagsArray.map((tag, idx) => (
-                  <span key={idx} className="bd-tag">#{tag}</span>
-                ))}
-              </div>
-            </div>
-          )}
-
-          <button className="bd-report-btn" onClick={() => session ? setShowReportModal(true) : showAlert('Error', 'Inicia sesión para reportar')}>
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"></path><line x1="4" y1="22" x2="4" y2="15"></line></svg>
-            Reportar Beat
-          </button>
-        </aside>
-
-        {/* --- COLUMNA DERECHA --- */}
-        <main className="bd-main-content">
-          
-          <div className="bd-top-bar">
-            <div className="bd-price-box">
-              <span className="bd-price-label">Total :</span>
-              <span className="bd-price-value">
-                ${finalPriceUSDT} <span style={{ fontSize: '18px', color: '#A855F7', fontWeight: 'normal' }}>({finalPriceCB} CB)</span>
-              </span>
-              {totalDiscount > 0 && (
-                <span className="bd-discount-badge">-{totalDiscount}% OFF</span>
-              )}
-            </div>
-            
-            <div className="bd-top-actions">
-              {hasPurchased ? (
-                <div style={{ 
-                  background: 'rgba(37, 99, 235, 0.15)', color: '#60a5fa', padding: '10px 20px', borderRadius: '8px', fontWeight: 'bold', border: '1px solid #2563eb', display: 'flex', alignItems: 'center', gap: '8px'
-                }}>
-                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path><polyline points="22 4 12 14.01 9 11.01"></polyline></svg>
-                  Ya has comprado este beat (Ve a tu panel)
-                </div>
-              ) : (isExclusive && salesCount > 0) ? (
-                <div style={{ 
-                  background: '#27272a', color: '#a1a1aa', padding: '10px 20px', borderRadius: '8px', fontWeight: 'bold', border: '1px solid #3f3f46'
-                }}>
-                  Vendido (Exclusivo)
-                </div>
-              ) : (
-                <>
-                  {beat.allow_negotiation && (
-                    <button className="bd-negotiate-btn" onClick={() => setShowNegotiateModal(true)}>
-                      Negociar
-                    </button>
-                  )}
-                  
-                  <div style={{ position: 'relative' }}>
-                    <button 
-                      className="bd-add-to-cart" 
-                      onClick={handleAddToCart}
-                    >
-                      {showAddedMessage ? '¡Añadido!' : 'Añadir al carrito'}
-                    </button>
-
-                    {showAddedMessage && (
-                      <div style={{
-                        position: 'absolute', top: '-45px', left: '50%', transform: 'translateX(-50%)', background: '#A855F7', color: 'white', padding: '8px 12px', borderRadius: '6px', fontSize: '13px', fontWeight: 'bold', animation: 'fadeInUpMsg 0.3s ease-out', boxShadow: '0 4px 12px rgba(168, 85, 247, 0.4)', whiteSpace: 'nowrap', zIndex: 10
-                      }}>
-                        ✓ Añadido al carrito
-                      </div>
-                    )}
-                  </div>
-
-                  <button 
-                    className="bd-buy-now" 
-                    onClick={handleBuyNow}
-                    disabled={buying}
-                    style={{ opacity: buying ? 0.7 : 1 }}
-                  >
-                    {buying ? 'Procesando...' : 'Comprar ahora'}
-                  </button>
-                </>
-              )}
-            </div>
-          </div>
-
-          {!hasPurchased && !(isExclusive && salesCount > 0) && (
-            <div className="bd-coupon-row">
-              <div style={{ flex: 1 }}>
-                <input 
-                  type="text" 
-                  placeholder="Cupón (5 letras)" 
-                  maxLength={5} 
-                  value={couponCode}
-                  onChange={(e) => setCouponCode(e.target.value.toUpperCase())}
-                  className="bd-coupon-input"
-                  style={{ width: '100%' }}
-                  disabled={appliedCoupon}
-                />
-                {couponMessage.text && (
-                  <p style={{ color: couponMessage.type === 'success' ? '#00e676' : '#ef4444', fontSize: '12px', marginTop: '5px', fontWeight: 'bold' }}>
-                    {couponMessage.text}
-                  </p>
-                )}
-              </div>
-              <button 
-                className="bd-coupon-btn" 
-                onClick={handleApplyCoupon}
-                disabled={appliedCoupon || !couponCode.trim()}
-              >
-                {appliedCoupon ? 'Aplicado' : 'Aplicar'}
-              </button>
-            </div>
-          )}
-
-          {beat.description && (
-            <div className="bd-section">
-              <h2 className="bd-section-title">Descripción</h2>
-              <div className="bd-description" style={{ padding: 0 }}>
-                <p>{beat.description}</p>
-              </div>
-            </div>
-          )}
-
-          <div className="bd-section">
-            <h2 className="bd-section-title">Comentarios ({comments.length})</h2>
-            
-            <form className="bd-comment-input-row" onSubmit={handleCommentSubmit}>
-              
-              <div className="bd-avatar-placeholder" style={{ overflow: 'hidden' }}>
-                {userAvatar ? (
-                  <img 
-                    src={userAvatar} 
-                    alt="Tu avatar" 
-                    style={{ width: '100%', height: '100%', objectFit: 'cover' }} 
-                  />
-                ) : (
-                  session && session.user.email ? session.user.email[0].toUpperCase() : ''
-                )}
-              </div>
-
-              <input 
-                type="text" 
-                placeholder={session ? "Comparte tus pensamientos..." : "Inicia sesión para comentar"} 
-                className="bd-comment-input" 
-                value={newComment}
-                onChange={(e) => setNewComment(e.target.value)}
-                disabled={!session}
-              />
-              <button type="submit" className="bd-comment-submit" disabled={!session || !newComment.trim()}>
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="22" y1="2" x2="11" y2="13"></line><polygon points="22 2 15 22 11 13 2 9 22 2"></polygon></svg>
-              </button>
-            </form>
-
-            <div className="bd-comments-list">
-              {comments.length === 0 ? (
-                <p style={{color: '#a1a1aa', fontSize: '14px'}}>Aún no hay comentarios. ¡Sé el primero!</p>
-              ) : (
-                comments.map((comment) => (
-                  <div className="bd-comment" key={comment.id}>
-                    <img 
-                      src={comment.profiles?.avatar_url || `https://ui-avatars.com/api/?name=${comment.profiles?.username || 'U'}&background=random`} 
-                      alt="avatar" 
-                      className="bd-comment-avatar" 
-                      style={{ objectFit: 'cover' }}
-                    />
-                    <div className="bd-comment-content">
-                      <div className="bd-comment-header">
-                        <span className="bd-comment-author">{comment.profiles?.username || 'Usuario'}</span>
-                        <span className="bd-comment-date">
-                          {new Date(comment.created_at).toLocaleDateString('es-ES')}
-                        </span>
-                      </div>
-                      <p className="bd-comment-text">{comment.content}</p>
+                {/* PORTADA */}
+                <div className="form-group full-width">
+                  <label>Portada del Beat (Cuadrada) *</label>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '15px' }}>
+                    <div style={{ width: '80px', height: '80px', borderRadius: '10px', overflow: 'hidden', background: '#1a1a1a', border: '1px dashed #444', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                      {uploadCoverPreview ? <img src={uploadCoverPreview} alt="Preview" style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : <span style={{color: '#555', fontSize: '10px', textAlign: 'center'}}>Subir<br/>Imagen</span>}
                     </div>
+                    <label className="btn-modal-submit" style={{ padding: '10px 20px', fontSize: '14px', flex: 'none', cursor: 'pointer' }}>
+                      Seleccionar Imagen
+                      <input type="file" accept="image/*" onChange={onFileChangeCover} style={{ display: 'none' }} />
+                    </label>
                   </div>
-                ))
-              )}
-            </div>
-          </div>
-        </main>
-      </div>
+                </div>
 
-      {/* MODAL PARA COMPARTIR EL BEAT */}
-      {showShareModal && (
-        <div className="bd-modal-overlay" style={{ zIndex: 9999 }}>
-          <div className="bd-modal-content" style={{ maxWidth: '450px' }}>
-            <div className="bd-modal-header">
-              <h3>Compartir Beat</h3>
-              <button onClick={() => { setShowShareModal(false); setCopied(false); }} className="bd-modal-close">×</button>
-            </div>
-            <div className="bd-modal-body" style={{ padding: '20px' }}>
-              <p style={{ color: '#a1a1aa', marginBottom: '15px', fontSize: '14px' }}>
-                Copia el enlace para compartir este beat con quien quieras.
-              </p>
-              <div style={{ display: 'flex', gap: '10px' }}>
-                <input 
-                  type="text" 
-                  readOnly 
-                  value={window.location.href} 
-                  className="bd-coupon-input" 
-                  style={{ flex: 1, padding: '12px', borderRadius: '8px', border: '1px solid #333', background: '#121212', color: '#fff', fontSize: '14px' }} 
-                />
-                <button 
-                  onClick={handleCopyLink}
-                  style={{ 
-                    background: copied ? '#00e676' : '#2563eb', 
-                    color: 'white', 
-                    border: 'none', 
-                    padding: '0 20px', 
-                    borderRadius: '8px', 
-                    fontWeight: 'bold', 
-                    cursor: 'pointer',
-                    transition: 'background 0.3s'
-                  }}
-                >
-                  {copied ? '✓ Copiado' : 'Copiar'}
+                <div className="form-group">
+                  <label>Título *</label>
+                  <input type="text" name="title" value={formData.title} onChange={handleInputChange} placeholder="Ej: Midnight Trap" required maxLength={50} />
+                </div>
+                <div className="form-group">
+                  <label>Precio (USDT) *</label>
+                  {/* AGREGADO min="0.01" */}
+                  <input type="number" name="price" value={formData.price} onChange={handleInputChange} placeholder="Ej: 25" required min="0.01" step="0.01" />
+                  <span style={{ fontSize: '12px', color: '#A855F7', marginTop: '4px' }}>Equivale a {formData.price ? (formData.price * CB_MULTIPLIER).toLocaleString() : 0} CB</span>
+                </div>
+                <div className="form-group">
+                  <label>BPM *</label>
+                  {/* AGREGADO min="1" */}
+                  <input type="number" name="bpm" value={formData.bpm} onChange={handleInputChange} placeholder="Ej: 140" required min="1" maxLength={3} />
+                </div>
+                <div className="form-group">
+                  <label>Key *</label>
+                  <input type="text" name="key" value={formData.key} onChange={handleInputChange} placeholder="Ej: C# Minor" required maxLength={15} />
+                </div>
+                <div className="form-group full-width">
+                  <label>Tags</label>
+                  <input type="text" name="tags" value={formData.tags} onChange={handleInputChange} placeholder="Trap, Dark, Hard, 808" maxLength={100} />
+                </div>
+                <div className="form-group full-width">
+                  <label>Descripción</label>
+                  <textarea name="description" value={formData.description} onChange={handleInputChange} placeholder="Describe el vibe de tu beat..." maxLength={300} rows="3"></textarea>
+                </div>
+
+                {/* CUPÓN (BLOQUEADO POR PLAN) */}
+                <div className={`form-group ${!currentLimits.canCoupon ? 'locked-feature' : ''}`}>
+                  <label>
+                    Cupón
+                    {!currentLimits.canCoupon && <span className="locked-badge">🔒 Requiere Plan Inicial+</span>}
+                  </label>
+                  <input type="text" name="coupon" value={formData.coupon} onChange={handleInputChange} placeholder="Máx 5 letras (Ej: VIP20)" disabled={!currentLimits.canCoupon} maxLength={5} />
+                </div>
+                {formData.coupon && currentLimits.canCoupon && (
+                  <div className="form-group">
+                    <label>Descuento del Cupón (%)</label>
+                    {/* AGREGADO min="1" max="100" */}
+                    <input type="number" name="couponDiscount" value={formData.couponDiscount} onChange={handleInputChange} placeholder="Ej: 10" min="1" max="100" maxLength={3} />
+                  </div>
+                )}
+
+                {/* DESCUENTO GENERAL (BLOQUEADO POR PLAN) */}
+                <div className={`form-group ${!currentLimits.canDiscount ? 'locked-feature' : ''}`}>
+                  <label>
+                    Descuento General (%)
+                    {!currentLimits.canDiscount && <span className="locked-badge">🔒 Requiere Plan Inicial+</span>}
+                  </label>
+                  {/* AGREGADO min="1" max="100" */}
+                  <input type="number" name="discount" value={formData.discount} onChange={handleInputChange} placeholder="Ej: 20" disabled={!currentLimits.canDiscount} min="1" max="100" maxLength={3} />
+                </div>
+                
+                {/* FECHA DE EXPIRACIÓN CON CALENDARIO */}
+                {formData.discount && currentLimits.canDiscount && (
+                  <div className="form-group full-width" style={{ animation: 'slideUpFade 0.3s ease-out' }}>
+                    <label>Fecha de finalización del descuento general</label>
+                    <input 
+                      type="date" 
+                      name="discountExpiresAt" 
+                      value={formData.discountExpiresAt} 
+                      onChange={handleInputChange} 
+                      min={new Date().toISOString().split('T')[0]} // No permite fechas pasadas
+                      required 
+                    />
+                  </div>
+                )}
+
+                <div className="form-group full-width">
+                  <label>Preview del Beat (MP3) *</label>
+                  <input type="file" accept="audio/mpeg" name="previewFile" onChange={handleFileChange} required />
+                </div>
+                <div className="form-group full-width">
+                  <label>Archivo ZIP (Máster) * - Máx: {currentLimits.maxSize}MB</label>
+                  <input type="file" accept=".zip,.rar,.7z" name="zipFile" onChange={handleFileChange} required />
+                  {fileError && <p style={{ color: '#ef4444', fontSize: '12px' }}>{fileError}</p>}
+                </div>
+              </div>
+              
+              <div className="modal-actions-row">
+                <button type="button" className="btn-modal-cancel" onClick={onClose}>Cancelar</button>
+                <button type="submit" className="btn-modal-submit">Continuar a Licencia</button>
+              </div>
+            </form>
+          </>
+        ) : (
+          <>
+            <h2 className="upload-title">Paso 2: Licencia del Beat</h2>
+            <form onSubmit={handleFinalSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+              <div className="form-grid">
+                <div className="form-group full-width">
+                  <label>Modalidad de licencia *</label>
+                  <select value={licenseData.exclusivity} onChange={(e) => setLicenseData({...licenseData, exclusivity: e.target.value})}>
+                    <option value="no-exclusiva">No Exclusiva</option>
+                    <option value="exclusiva">Exclusiva</option>
+                  </select>
+                </div>
+                <div className="form-group full-width">
+                  <label>Formatos de entrega incluidos</label>
+                  <div style={{ display: 'flex', gap: '15px', marginTop: '5px' }}>
+                    <label style={{ display: 'flex', alignItems: 'center', gap: '5px', color: '#fff', fontSize: '14px' }}>
+                      <input type="checkbox" checked={licenseData.formats.mp3} onChange={(e) => setLicenseData({...licenseData, formats: {...licenseData.formats, mp3: e.target.checked}})} /> MP3
+                    </label>
+                    <label style={{ display: 'flex', alignItems: 'center', gap: '5px', color: '#fff', fontSize: '14px' }}>
+                      <input type="checkbox" checked={licenseData.formats.wav} onChange={(e) => setLicenseData({...licenseData, formats: {...licenseData.formats, wav: e.target.checked}})} /> WAV
+                    </label>
+                    <label style={{ display: 'flex', alignItems: 'center', gap: '5px', color: '#fff', fontSize: '14px' }}>
+                      <input type="checkbox" checked={licenseData.formats.stems} onChange={(e) => setLicenseData({...licenseData, formats: {...licenseData.formats, stems: e.target.checked}})} /> Stems
+                    </label>
+                  </div>
+                </div>
+                <div className="form-group">
+                  <label>Máx. Streams</label>
+                  <input type="number" placeholder="Ej: 100000" value={licenseData.limits.streams} onChange={(e) => setLicenseData({...licenseData, limits: {...licenseData.limits, streams: e.target.value}})} min="0" />
+                </div>
+                <div className="form-group">
+                  <label>Máx. Descargas</label>
+                  <input type="number" placeholder="Ej: 50000" value={licenseData.limits.downloads} onChange={(e) => setLicenseData({...licenseData, limits: {...licenseData.limits, downloads: e.target.value}})} min="0" />
+                </div>
+                <div className="form-group full-width">
+                  <label>Plataformas permitidas</label>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginTop: '5px' }}>
+                    <label style={{ display: 'flex', alignItems: 'center', gap: '5px', color: '#fff', fontSize: '14px' }}>
+                      <input type="checkbox" checked={licenseData.platforms.youtube} onChange={(e) => setLicenseData({...licenseData, platforms: {...licenseData.platforms, youtube: e.target.checked}})} /> YouTube
+                    </label>
+                    <label style={{ display: 'flex', alignItems: 'center', gap: '5px', color: '#fff', fontSize: '14px' }}>
+                      <input type="checkbox" checked={licenseData.platforms.social} onChange={(e) => setLicenseData({...licenseData, platforms: {...licenseData.platforms, social: e.target.checked}})} /> Redes Sociales
+                    </label>
+                    <label style={{ display: 'flex', alignItems: 'center', gap: '5px', color: '#fff', fontSize: '14px' }}>
+                      <input type="checkbox" checked={licenseData.platforms.digitalDist} onChange={(e) => setLicenseData({...licenseData, platforms: {...licenseData.platforms, digitalDist: e.target.checked}})} /> Distribución Digital
+                    </label>
+                  </div>
+                </div>
+                <div className="form-group full-width">
+                  <label>Derechos de monetización y registro</label>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginTop: '5px' }}>
+                    <label style={{ display: 'flex', alignItems: 'center', gap: '5px', color: '#fff', fontSize: '14px' }}>
+                      <input type="checkbox" checked={licenseData.monetization.youtubeMonetize} onChange={(e) => setLicenseData({...licenseData, monetization: {...licenseData.monetization, youtubeMonetize: e.target.checked}})} /> Monetización en YouTube
+                    </label>
+                    <label style={{ display: 'flex', alignItems: 'center', gap: '5px', color: '#fff', fontSize: '14px' }}>
+                      <input type="checkbox" checked={licenseData.monetization.proRegister} onChange={(e) => setLicenseData({...licenseData, monetization: {...licenseData.monetization, proRegister: e.target.checked}})} /> Registro en PROs
+                    </label>
+                  </div>
+                </div>
+                <div className="form-group full-width">
+                  <label style={{ display: 'flex', alignItems: 'center', gap: '5px', color: '#fff', fontSize: '14px' }}>
+                    <input type="checkbox" checked={licenseData.requireCredits} onChange={(e) => setLicenseData({...licenseData, requireCredits: e.target.checked})} /> Obligar créditos
+                  </label>
+                </div>
+              </div>
+
+              <div className="modal-actions-row">
+                <button type="button" className="btn-modal-cancel" onClick={() => setUploadStep(1)} disabled={uploading}>Volver Atrás</button>
+                <button type="submit" className="btn-modal-submit" disabled={uploading}>
+                  {uploading ? 'Generando PDF y Subiendo...' : 'Publicar Beat'}
                 </button>
+              </div>
+            </form>
+          </>
+        )}
+
+        {/* MODAL DE RECORTE */}
+        {cropImage && (
+          <div className="upload-modal-overlay" style={{ zIndex: 10000 }}>
+            <div className="upload-modal-content" style={{ maxWidth: '500px' }}>
+              <h2 style={{ marginBottom: '15px', textAlign: 'center', color: '#fff' }}>Ajusta tu Portada</h2>
+              <div style={{ position: 'relative', height: '300px', width: '100%', background: '#000', borderRadius: '10px', overflow: 'hidden' }}>
+                <Cropper
+                  image={cropImage}
+                  crop={crop}
+                  zoom={zoom}
+                  aspect={1}
+                  onCropChange={setCrop}
+                  onCropComplete={(_, croppedPixels) => setCroppedAreaPixels(croppedPixels)}
+                  onZoomChange={setZoom}
+                />
+              </div>
+              <div style={{ marginTop: '20px', display: 'flex', flexDirection: 'column', gap: '15px' }}>
+                <input type="range" value={zoom} min={1} max={3} step={0.1} onChange={(e) => setZoom(e.target.value)} style={{ width: '100%', accentColor: '#A855F7' }} />
+                <div style={{ display: 'flex', gap: '15px' }}>
+                  <button type="button" className="btn-modal-cancel" onClick={() => setCropImage(null)}>Cancelar</button>
+                  <button type="button" className="btn-modal-submit" onClick={handleCropSave}>Recortar y Guardar</button>
+                </div>
               </div>
             </div>
           </div>
-        </div>
-      )}
-
-      {/* MODAL DE REPORTAR BEAT */}
-      {showReportModal && (
-        <div className="bd-modal-overlay">
-          <div className="bd-modal-content">
-            <div className="bd-modal-header">
-              <h3>Reportar Beat</h3>
-              <button onClick={() => setShowReportModal(false)} className="bd-modal-close">×</button>
-            </div>
-            <div className="bd-modal-body">
-              {[
-                "Acoso y ciberacoso",
-                "Contenido violento o repulsivo",
-                "Discurso de odio o violencia",
-                "Infracción de derechos de autor",
-                "Contenido comercial no deseado o spam",
-                "Otro"
-              ].map((reason) => (
-                <label key={reason} className="bd-radio-label">
-                  <span>{reason}</span>
-                  <input 
-                    type="radio" 
-                    name="reportReason" 
-                    value={reason} 
-                    checked={reportReason === reason}
-                    onChange={(e) => setReportReason(e.target.value)}
-                  />
-                  <span className="bd-radio-checkmark"></span>
-                </label>
-              ))}
-            </div>
-            <div className="bd-modal-footer">
-              <button className="bd-modal-submit" onClick={handleReportSubmit}>Continuar</button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* MODAL DE NEGOCIAR PRECIO */}
-      {showNegotiateModal && (
-        <div className="bd-modal-overlay">
-          <div className="bd-modal-content" style={{ maxWidth: '400px' }}>
-            <div className="bd-modal-header">
-              <h3>Negociar Precio</h3>
-              <button onClick={() => setShowNegotiateModal(false)} className="bd-modal-close">×</button>
-            </div>
-            <div className="bd-modal-body" style={{ padding: '20px' }}>
-              <p style={{ color: '#a1a1aa', marginBottom: '15px', fontSize: '14px' }}>
-                El precio original es <strong>${beat.price}</strong>. Ingresa el precio que deseas ofrecer.
-              </p>
-              <input 
-                type="number" 
-                placeholder="Ej. 25.00" 
-                value={negotiatePrice}
-                onChange={(e) => setNegotiatePrice(e.target.value)}
-                className="bd-coupon-input"
-                style={{ width: '100%', padding: '12px', borderRadius: '8px', border: '1px solid #333', background: '#121212', color: '#fff' }}
-              />
-            </div>
-            <div className="bd-modal-footer">
-              <button className="bd-modal-submit" onClick={handleNegotiateSubmit}>Enviar Oferta</button>
-            </div>
-          </div>
-        </div>
-      )}
-
+        )}
+      </div>
     </div>
   );
 }
-
-export default BeatDetail;

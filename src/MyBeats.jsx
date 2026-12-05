@@ -44,7 +44,6 @@ export default function MyBeats({ session, userPlan, onBack }) {
   const [editPreviewFile, setEditPreviewFile] = useState(null);
   const [editCoverPreview, setEditCoverPreview] = useState(null);
 
-  // Estados para el Cropper del modo EDICIÓN
   const [editCropImage, setEditCropImage] = useState(null);
   const [editCrop, setEditCrop] = useState({ x: 0, y: 0 });
   const [editZoom, setEditZoom] = useState(1);
@@ -70,6 +69,7 @@ export default function MyBeats({ session, userPlan, onBack }) {
     premium: { maxSize: 300, maxBeats: 8, canCoupon: true, canDiscount: true, maxPromos: 2, maxAnnounces: 1 },
     ultimate: { maxSize: 600, maxBeats: 9999, canCoupon: true, canDiscount: true, maxPromos: 4, maxAnnounces: 4 }
   };
+  
   const currentLimits = planLimits[userPlan] || planLimits['basico'];
 
   const totalBeats = myBeats.length + pendingBeats.length;
@@ -79,10 +79,38 @@ export default function MyBeats({ session, userPlan, onBack }) {
   const [announcesLeft, setAnnouncesLeft] = useState(currentLimits.maxAnnounces);
   const [uploading, setUploading] = useState(false);
 
+  const fetchMyBeats = async () => {
+    if (!session?.user?.id) {
+      setLoadingBeats(false);
+      return;
+    }
+
+    setLoadingBeats(true);
+    try {
+      const { data, error } = await supabase
+        .from('beats')
+        .select('*')
+        .eq('producer_id', session.user.id)
+        .order('created_at', { ascending: false });
+
+      if (error) throw error;
+
+      if (data) {
+        setMyBeats(data.filter(b => b.status === 'approved'));
+        setPendingBeats(data.filter(b => b.status === 'pending'));
+      }
+    } catch (error) {
+      console.error("Error al cargar beats:", error);
+    } finally {
+      // ESTO ES CLAVE: Se ejecuta SIEMPRE, pase lo que pase
+      setLoadingBeats(false);
+    }
+  };
+
   useEffect(() => {
     fetchMyBeats();
     return () => { if (audioRef.current) audioRef.current.pause(); };
-  }, [session]);
+  }, [session?.user?.id]);
 
   useEffect(() => {
     setPromosLeft(currentLimits.maxPromos);
@@ -94,21 +122,6 @@ export default function MyBeats({ session, userPlan, onBack }) {
     document.addEventListener("click", handleClickOutside);
     return () => document.removeEventListener("click", handleClickOutside);
   }, []);
-
-  const fetchMyBeats = async () => {
-    setLoadingBeats(true);
-    const { data, error } = await supabase
-      .from('beats')
-      .select('*')
-      .eq('producer_id', session.user.id)
-      .order('created_at', { ascending: false });
-
-    if (!error && data) {
-      setMyBeats(data.filter(b => b.status === 'approved'));
-      setPendingBeats(data.filter(b => b.status === 'pending'));
-    }
-    setLoadingBeats(false);
-  };
 
   const handleOpenUploadModal = () => {
     if (!canUploadMore) {
@@ -301,7 +314,6 @@ export default function MyBeats({ session, userPlan, onBack }) {
   return (
     <div className="my-beats-page">
       
-      {/* MODAL GLOBAL DE ALERTAS/CONFIRMACIONES */}
       {modalState.isOpen && (
         <div className="custom-modal-overlay">
           <div className="custom-modal">
@@ -343,98 +355,123 @@ export default function MyBeats({ session, userPlan, onBack }) {
         <button className={activeTab === 'pending' ? 'active' : ''} onClick={() => setActiveTab('pending')}>Pendientes ({pendingBeats.length})</button>
       </div>
 
-      {loadingBeats ? <p style={{ color: '#a1a1aa' }}>Cargando...</p> : (
+      {loadingBeats ? (
+        <div style={{ display: 'flex', justifyContent: 'center', padding: '50px', flexDirection: 'column', alignItems: 'center', gap: '15px' }}>
+           <div className="spinner"></div>
+           <p style={{ color: '#a1a1aa' }}>Cargando tus beats...</p>
+        </div>
+      ) : (
         <>
           {activeTab === 'published' && (
-            <div className="my-beats-grid">
-              {myBeats.map(beat => {
-                const hasActiveDiscount = isDiscountActive(beat);
-                const totalDiscount = (beat.discount || 0) + (beat.coupon ? (beat.coupon_discount || 0) : 0);
-                
-                return (
-                  <div className="my-beat-card" key={beat.id}>
-                    <img src={beat.cover_url} alt={beat.title} className="my-beat-cover" />
-                    <div className="my-beat-info">
-                      <h3 title={beat.title}>{beat.title}</h3>
-                      <p style={{ fontSize: '14px', fontWeight: 'bold' }}>
-                        ${beat.price} USDT <span style={{ color: '#A855F7' }}>(${(beat.price * CB_MULTIPLIER).toLocaleString()} CB)</span>
-                      </p>
+            myBeats.length === 0 ? (
+              <div className="empty-beats-state animate-fade-in">
+                <svg width="60" height="60" viewBox="0 0 24 24" fill="none" stroke="#a855f7" strokeWidth="1.5" style={{ marginBottom: '15px', opacity: 0.8 }}>
+                  <path d="M9 18V5l12-2v13"></path>
+                  <circle cx="6" cy="18" r="3"></circle>
+                  <circle cx="18" cy="16" r="3"></circle>
+                </svg>
+                <h2 style={{ fontSize: '24px', fontWeight: '800', color: '#fff', margin: '0 0 10px 0' }}>No hay beats publicados</h2>
+                <p style={{ color: '#a1a1aa', marginBottom: '25px' }}>Parece que aún no tienes beats aprobados en tu perfil. ¡Sube uno nuevo y empieza a vender!</p>
+                <button className="btn-upload-new" onClick={handleOpenUploadModal}>+ Subir mi primer beat</button>
+              </div>
+            ) : (
+              <div className="my-beats-grid">
+                {myBeats.map(beat => {
+                  const hasActiveDiscount = isDiscountActive(beat);
+                  const totalDiscount = (beat.discount || 0) + (beat.coupon ? (beat.coupon_discount || 0) : 0);
+                  
+                  return (
+                    <div className="my-beat-card" key={beat.id}>
+                      <img src={beat.cover_url} alt={beat.title} className="my-beat-cover" />
+                      <div className="my-beat-info">
+                        <h3 title={beat.title}>{beat.title}</h3>
+                        <p style={{ fontSize: '14px', fontWeight: 'bold' }}>
+                          ${beat.price} USDT <span style={{ color: '#A855F7' }}>(${(beat.price * CB_MULTIPLIER).toLocaleString()} CB)</span>
+                        </p>
 
-                      {(hasActiveDiscount || beat.coupon) && (
-                        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginTop: '5px' }}>
-                          {hasActiveDiscount && (
-                            <span className="discount-badge">
-                              -{totalDiscount}% OFF {beat.discount_expires_at ? `(Expira: ${new Date(beat.discount_expires_at).toLocaleDateString()})` : ''}
-                            </span>
-                          )}
-                          {beat.coupon && (
-                            <div className="coupon-badge">
-                              Cupón: {beat.coupon} (-{beat.coupon_discount || 0}%) <button onClick={() => handleRemoveCoupon(beat.id)} title="Ocultar/Eliminar">×</button>
-                            </div>
-                          )}
+                        {(hasActiveDiscount || beat.coupon) && (
+                          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginTop: '5px' }}>
+                            {hasActiveDiscount && (
+                              <span className="discount-badge">
+                                -{totalDiscount}% OFF {beat.discount_expires_at ? `(Expira: ${new Date(beat.discount_expires_at).toLocaleDateString()})` : ''}
+                              </span>
+                            )}
+                            {beat.coupon && (
+                              <div className="coupon-badge">
+                                Cupón: {beat.coupon} (-{beat.coupon_discount || 0}%) <button onClick={() => handleRemoveCoupon(beat.id)} title="Ocultar/Eliminar">×</button>
+                              </div>
+                            )}
+                          </div>
+                        )}
+
+                        <div className="audio-wrapper">
+                          <button className="play-btn-custom" onClick={() => playAudio(beat.id, beat.preview_url)}>
+                            {playingId === beat.id ? (
+                               <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>
+                            ) : (
+                               <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+                            )}
+                          </button>
+                          <span style={{ fontSize: '12px', color: '#a1a1aa' }}>Reproducir Preview</span>
                         </div>
-                      )}
-
-                      <div className="audio-wrapper">
-                        <button className="play-btn-custom" onClick={() => playAudio(beat.id, beat.preview_url)}>
-                          {playingId === beat.id ? (
-                             <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>
-                          ) : (
-                             <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
-                          )}
-                        </button>
-                        <span style={{ fontSize: '12px', color: '#a1a1aa' }}>Reproducir Preview</span>
+                      </div>
+                      
+                      <div className="menu-container">
+                        <button className="btn-dots" onClick={(e) => { e.stopPropagation(); setOpenMenuId(openMenuId === beat.id ? null : beat.id); }}>⋮</button>
+                        {openMenuId === beat.id && (
+                          <div className="dropdown-actions">
+                            <button onClick={() => openPromoteModal(beat)}>Promocionar</button>
+                            <button onClick={() => openEditModal(beat)}>Editar</button>
+                            <button className="delete-text" onClick={() => handleDelete(beat)}>Borrar</button>
+                          </div>
+                        )}
                       </div>
                     </div>
-                    
-                    <div className="menu-container">
-                      <button className="btn-dots" onClick={(e) => { e.stopPropagation(); setOpenMenuId(openMenuId === beat.id ? null : beat.id); }}>⋮</button>
-                      {openMenuId === beat.id && (
-                        <div className="dropdown-actions">
-                          <button onClick={() => openPromoteModal(beat)}>Promocionar</button>
-                          <button onClick={() => openEditModal(beat)}>Editar</button>
-                          <button className="delete-text" onClick={() => handleDelete(beat)}>Borrar</button>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
+                  );
+                })}
+              </div>
+            )
           )}
 
           {activeTab === 'pending' && (
-            <div className="my-beats-grid">
-              {pendingBeats.map(beat => (
-                <div className="pending-beat-card" key={beat.id}>
-                  
-                  {/* Imagen con Overlay de Procesando */}
-                  <div className="pending-cover-wrapper">
-                    <img src={beat.cover_url} alt={beat.title} />
-                    <div className="pending-overlay">
-                      <div className="pending-status-pill">
-                        <span className="pulse-dot"></span>
-                        En Revisión
+            pendingBeats.length === 0 ? (
+              <div className="empty-beats-state animate-fade-in">
+                <svg width="60" height="60" viewBox="0 0 24 24" fill="none" stroke="#a855f7" strokeWidth="1.5" style={{ marginBottom: '15px', opacity: 0.8 }}>
+                  <circle cx="12" cy="12" r="10"></circle>
+                  <polyline points="12 6 12 12 16 14"></polyline>
+                </svg>
+                <h2 style={{ fontSize: '24px', fontWeight: '800', color: '#fff', margin: '0 0 10px 0' }}>No hay beats pendientes</h2>
+                <p style={{ color: '#a1a1aa', marginBottom: '25px' }}>No tienes beats esperando revisión. Todo está al día.</p>
+              </div>
+            ) : (
+              <div className="my-beats-grid">
+                {pendingBeats.map(beat => (
+                  <div className="pending-beat-card" key={beat.id}>
+                    <div className="pending-cover-wrapper">
+                      <img src={beat.cover_url} alt={beat.title} />
+                      <div className="pending-overlay">
+                        <div className="pending-status-pill">
+                          <span className="pulse-dot"></span>
+                          En Revisión
+                        </div>
                       </div>
                     </div>
-                  </div>
 
-                  {/* Información y Botón */}
-                  <div className="pending-content">
-                    <h3 title={beat.title}>{beat.title}</h3>
-                    <p>El equipo de CryptoBeats está revisando tu beat. Te avisaremos cuando esté aprobado.</p>
-                    <button className="btn-cancel-review" onClick={() => handleCancelReview(beat)}>
-                      Cancelar Subida
-                    </button>
+                    <div className="pending-content">
+                      <h3 title={beat.title}>{beat.title}</h3>
+                      <p>El equipo de CryptoBeats está revisando tu beat. Te avisaremos cuando esté aprobado.</p>
+                      <button className="btn-cancel-review" onClick={() => handleCancelReview(beat)}>
+                        Cancelar Subida
+                      </button>
+                    </div>
                   </div>
-                </div>
-              ))}
-            </div>
+                ))}
+              </div>
+            )
           )}
         </>
       )}
 
-      {/* MODAL DE EDICIÓN (Se queda aquí porque es para editar, no para subir) */}
       {editModalOpen && (
         <div className="modal-overlay">
           <div className="upload-modal">
@@ -515,7 +552,6 @@ export default function MyBeats({ session, userPlan, onBack }) {
         </div>
       )}
 
-      {/* MODAL DE PROMOCIÓN */}
       {promoteModalOpen && (
         <div className="modal-overlay">
           <div className="auth-container">
@@ -537,7 +573,6 @@ export default function MyBeats({ session, userPlan, onBack }) {
         </div>
       )}
 
-      {/* NUEVO COMPONENTE DE SUBIDA */}
       <UploadBeat 
         isOpen={showUploadModal}
         onClose={() => setShowUploadModal(false)}
@@ -548,7 +583,6 @@ export default function MyBeats({ session, userPlan, onBack }) {
         showConfirm={showConfirm}
       />
 
-      {/* MODAL DE RECORTE (Solo para el modo Edición) */}
       {editCropImage && (
         <div className="cropper-modal">
           <h2 style={{ marginBottom: '15px', textAlign: 'center' }}>Ajusta tu Portada</h2>
