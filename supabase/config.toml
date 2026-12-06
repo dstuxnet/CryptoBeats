@@ -1,22 +1,9 @@
+project_id = "iulwawwragxnecsdrbeu"
 
 [functions.secure-upload]
 enabled = true
 verify_jwt = false
-import_map = "./functions/secure-upload/deno.json"
-# Uncomment to specify a custom file path to the entrypoint.
-# Supported file extensions are: .ts, .js, .mjs, .jsx, .tsx
-entrypoint = "./functions/secure-upload/index.ts"
-# Specifies static files to be bundled with the function. Supports glob patterns.
-# For example, if you want to serve static HTML pages in your function:
-# static_files = [ "./functions/secure-upload/*.html" ]
 
 [functions.filebase-manager]
 enabled = true
 verify_jwt = false
-import_map = "./functions/filebase-manager/deno.json"
-# Uncomment to specify a custom file path to the entrypoint.
-# Supported file extensions are: .ts, .js, .mjs, .jsx, .tsx
-entrypoint = "./functions/filebase-manager/index.ts"
-# Specifies static files to be bundled with the function. Supports glob patterns.
-# For example, if you want to serve static HTML pages in your function:
-# static_files = [ "./functions/filebase-manager/*.html" ]
