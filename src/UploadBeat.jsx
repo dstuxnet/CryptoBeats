@@ -282,7 +282,7 @@ export default function UploadBeat({ isOpen, onClose, session, userPlan, onSucce
                   <input type="text" name="title" value={formData.title} onChange={handleInputChange} placeholder="Ej: Midnight Trap" required maxLength={50} />
                 </div>
                 <div className="form-group">
-                  <label>Precio (USDT) *</label>
+                  <label>Precio (USD) *</label>
                   <input type="number" name="price" value={formData.price} onChange={handleInputChange} placeholder="Ej: 25" required min="0.01" step="0.01" />
                   <span style={{ fontSize: '12px', color: '#A855F7', marginTop: '4px' }}>Equivale a {formData.price ? (formData.price * CB_MULTIPLIER).toLocaleString() : 0} CB</span>
                 </div>
