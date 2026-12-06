@@ -127,7 +127,7 @@ export default function MyBeats({ session, userPlan, onBack }) {
     setShowUploadModal(true);
   };
 
-  // --- NUEVA LÓGICA DE REPRODUCCIÓN SEGURA ---
+  // --- REPRODUCCIÓN SEGURA CON SUPABASE FUNCTIONS ---
   const playAudio = async (id, previewUrl) => {
     if (playingId === id) {
       audioRef.current.pause();
@@ -155,7 +155,7 @@ export default function MyBeats({ session, userPlan, onBack }) {
     }
   };
 
-  // --- NUEVA LÓGICA DE BORRADO SEGURO ---
+  // --- BORRADO SEGURO CON SUPABASE FUNCTIONS ---
   const deleteFileSecurely = async (key) => {
     const { error } = await supabase.functions.invoke('filebase-manager', {
       body: { action: 'delete', bucket: 'mixut-previews', key: key }
@@ -254,9 +254,11 @@ export default function MyBeats({ session, userPlan, onBack }) {
         newCoverUrl = data.publicUrl;
       }
 
-      // --- NUEVA LÓGICA DE SUBIDA SEGURA AL EDITAR ---
+      // --- NUEVA LÓGICA DE SUBIDA SEGURA AL EDITAR CON SANEAMIENTO ---
       if (editPreviewFile) {
-        const previewKey = `previews/${Date.now()}-${editPreviewFile.name}`;
+        // Limpiamos el nombre del archivo para evitar errores SSL
+        const safePreviewName = editPreviewFile.name.replace(/[^a-zA-Z0-9.-]/g, '_');
+        const previewKey = `previews/${Date.now()}-${safePreviewName}`;
         
         // 1. Pedir URL firmada
         const { data: uploadData, error: uploadError } = await supabase.functions.invoke('filebase-manager', {
@@ -265,11 +267,12 @@ export default function MyBeats({ session, userPlan, onBack }) {
         if (uploadError) throw new Error("Error al generar URL de subida");
 
         // 2. Subir archivo
-        await fetch(uploadData.signedUrl, {
+        const res = await fetch(uploadData.signedUrl, {
           method: 'PUT',
           body: editPreviewFile,
           headers: { 'Content-Type': 'audio/mpeg' }
         });
+        if (!res.ok) throw new Error("Filebase rechazó la subida (Error de red o SSL)");
 
         newPreviewUrl = `https://mixut-previews.s3.filebase.io/${previewKey}`;
       }

@@ -19,9 +19,6 @@ import Messages from './Messages';
 import Panel from './Panel'; 
 import AuthModal from './AuthModal'; 
 import TerminosServicios from './TerminosServicios'; 
-import { filebase } from './filebaseClient';
-import { GetObjectCommand } from '@aws-sdk/client-s3';
-import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import './App.css';
 
 const HERO_IMAGES = [
@@ -143,9 +140,6 @@ function App() {
     return () => clearInterval(interval);
   }, []);
 
-  // --- AQUI ESTABA EL PROBLEMA DEL BUCLE INFINITO ---
-  // Se movió handleClosePlayer arriba para evitar errores.
-  // Se cambió [navigate] por [] para que el efecto solo se ejecute UNA VEZ.
   const handleClosePlayer = () => {
     setIsPlaying(false);
     setCurrentBeat(null);
@@ -179,9 +173,10 @@ function App() {
       }
     });
     return () => subscription.unsubscribe();
-  }, []); // <-- ELIMINADO [navigate] PARA EVITAR BUCLE
+  }, []); 
 
   useEffect(() => { if (scrollContainerRef.current) handleScroll(); }, [promotedBeats]);
+  
   useEffect(() => {
     if (audioRef.current) {
       if (isPlaying) audioRef.current.play().catch(e => console.log("Interacción requerida", e));
@@ -199,6 +194,7 @@ function App() {
 
   const handleAudioEnded = () => { setIsPlaying(false); setProgress(0); };
 
+  // --- REPRODUCTOR GLOBAL SEGURO CON SUPABASE FUNCTIONS ---
   const playBeat = async (beat) => {
     if (currentBeat?.id === beat.id) {
       setIsPlaying(!isPlaying);
@@ -206,19 +202,26 @@ function App() {
       setCurrentBeat(beat);
       setIsPlaying(true);
       setProgress(0);
+      
       if (session?.user?.id) {
         try {
           await supabase.from('listening_history').upsert({ user_id: session.user.id, beat_id: beat.id, played_at: new Date().toISOString() }, { onConflict: 'user_id,beat_id' });
         } catch (err) { console.error('Error guardando historial:', err); }
       }
+      
       try {
         const fileKey = beat.preview_url.split('mixut-previews.s3.filebase.io/')[1];
         if (!fileKey) throw new Error("URL de preview inválida");
-        const command = new GetObjectCommand({ Bucket: 'mixut-previews', Key: fileKey });
-        const signedUrl = await getSignedUrl(filebase, command, { expiresIn: 3600 });
+        
+        // Pedir URL firmada de audio a la función segura de Supabase
+        const { data, error } = await supabase.functions.invoke('filebase-manager', {
+          body: { action: 'download', bucket: 'mixut-previews', key: fileKey }
+        });
+        if (error) throw new Error("Error al generar URL de audio");
+
         if (audioRef.current) {
           audioRef.current.pause();
-          audioRef.current.src = signedUrl;
+          audioRef.current.src = data.signedUrl; 
           audioRef.current.load();
           audioRef.current.play().catch(e => console.log("Error reproduciendo:", e));
         }
@@ -346,7 +349,6 @@ function App() {
         externalSearchQuery={searchQuery} 
         
         onGoToUser={(userId) => navigate(`/user/${userId}`)}
-
         onGoToBeat={goToBeatDetail}
       />
 

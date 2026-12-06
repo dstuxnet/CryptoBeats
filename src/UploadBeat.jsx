@@ -147,33 +147,38 @@ export default function UploadBeat({ isOpen, onClose, session, userPlan, onSucce
       if (coverError) throw new Error("Error subiendo portada: " + coverError.message);
       const { data: publicUrlData } = supabase.storage.from('covers').getPublicUrl(coverFileName);
 
-      // 2. Subir Preview (A Filebase de forma segura)
-      const previewKey = `previews/${Date.now()}-${formData.previewFile.name}`;
+      // 2. Subir Preview (A Filebase de forma segura y con nombre limpio)
+      // Limpiamos el nombre del archivo para evitar errores SSL con espacios o caracteres raros
+      const safePreviewName = formData.previewFile.name.replace(/[^a-zA-Z0-9.-]/g, '_');
+      const previewKey = `previews/${Date.now()}-${safePreviewName}`;
       
       const { data: previewData, error: previewError } = await supabase.functions.invoke('filebase-manager', {
         body: { action: 'upload', bucket: 'mixut-previews', key: previewKey, contentType: 'audio/mpeg' }
       });
       if (previewError) throw new Error("Error al generar URL segura para el Preview");
 
-      await fetch(previewData.signedUrl, {
+      const resPreview = await fetch(previewData.signedUrl, {
         method: 'PUT',
         body: formData.previewFile,
         headers: { 'Content-Type': 'audio/mpeg' }
       });
+      if (!resPreview.ok) throw new Error("Filebase rechazó la subida del Preview (Error de red o SSL)");
       
-      // 3. Subir ZIP (A Filebase de forma segura)
-      const masterKey = `masters/${Date.now()}-${formData.zipFile.name}`;
+      // 3. Subir ZIP (A Filebase de forma segura y con nombre limpio)
+      const safeZipName = formData.zipFile.name.replace(/[^a-zA-Z0-9.-]/g, '_');
+      const masterKey = `masters/${Date.now()}-${safeZipName}`;
       
       const { data: zipData, error: zipError } = await supabase.functions.invoke('filebase-manager', {
         body: { action: 'upload', bucket: 'mixut-previews', key: masterKey, contentType: 'application/zip' }
       });
       if (zipError) throw new Error("Error al generar URL segura para el ZIP");
 
-      await fetch(zipData.signedUrl, {
+      const resZip = await fetch(zipData.signedUrl, {
         method: 'PUT',
         body: formData.zipFile,
         headers: { 'Content-Type': 'application/zip' }
       });
+      if (!resZip.ok) throw new Error("Filebase rechazó la subida del ZIP (Error de red o SSL)");
 
       // 4. GENERAR PDF DE LICENCIA
       const doc = new jsPDF();
@@ -215,7 +220,7 @@ export default function UploadBeat({ isOpen, onClose, session, userPlan, onSucce
       if (pdfError) throw new Error("Error subiendo PDF: " + pdfError.message);
       const { data: pdfUrlData } = supabase.storage.from('licenses').getPublicUrl(pdfFileName);
 
-      // 6. Guardar en BD (Usando las nuevas rutas)
+      // 6. Guardar en BD
       const { error: dbError } = await supabase.from('beats').insert({
         producer_id: session.user.id, title: formData.title, description: formData.description,
         bpm: parseInt(formData.bpm), key: formData.key, tags: formData.tags,
