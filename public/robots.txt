@@ -1,0 +1,10 @@
+User-agent: *
+Allow: /
+Disallow: /carrito
+Disallow: /messages
+Disallow: /history
+Disallow: /favorites
+Disallow: /panel
+Disallow: /moderation
+
+Sitemap: https://cryptobeats.onrender.com/sitemap.xml
