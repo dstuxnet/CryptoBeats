@@ -1,0 +1,14 @@
+{
+  "CORSRules": [
+    {
+      "AllowedMethods": ["GET", "PUT", "POST", "HEAD"],
+      "AllowedOrigins": [
+        "https://cryptobeats.onrender.com",
+        "http://localhost:5173"
+      ],
+      "AllowedHeaders": ["*"],
+      "ExposeHeaders": ["ETag", "x-amz-request-id"],
+      "MaxAgeSeconds": 3000
+    }
+  ]
+}
